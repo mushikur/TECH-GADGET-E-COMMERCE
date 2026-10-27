@@ -1,0 +1,138 @@
+import { PipelineStage, Types } from "mongoose";
+
+import { Brand, Category, Product, ProductVariant } from "../models/catalog.js";
+import { MediaAsset, Review } from "../models/experience.js";
+import type { ProductListQuery } from "../validators/product.validator.js";
+
+const publicFields = "name slug sku brand category subcategory shortDescription images basePrice salePrice stock reservedStock hasVariants featured bestseller newArrival createdAt";
+
+function escapeRegex(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+async function searchTaxonomyIds(search: string) {
+  const regex = new RegExp(escapeRegex(search), "i");
+  const [brands, categories] = await Promise.all([
+    Brand.find({ name: regex }).select("_id").limit(30).lean(),
+    Category.find({ name: regex }).select("_id").limit(30).lean(),
+  ]);
+  return { brands: brands.map(({ _id }) => _id), categories: categories.map(({ _id }) => _id) };
+}
+
+function productSort(query: ProductListQuery): Record<string, 1 | -1> {
+  switch (query.sort) {
+    case "oldest": return { createdAt: 1, _id: 1 };
+    case "price_asc":
+    case "base_price_asc": return { _effectivePrice: 1, _id: 1 };
+    case "price_desc":
+    case "base_price_desc": return { _effectivePrice: -1, _id: -1 };
+    case "rating_desc": return { _rating: -1, _reviewCount: -1, createdAt: -1 };
+    case "best_selling": return { salesCount: -1, bestseller: -1, createdAt: -1 };
+    case "name_asc": return { name: 1, _id: 1 };
+    case "relevance": return query.q ? { _relevance: -1, createdAt: -1 } : { createdAt: -1, _id: -1 };
+    default: return { createdAt: -1, _id: -1 };
+  }
+}
+
+export async function findPublicProducts(query: ProductListQuery) {
+  const match: Record<string, unknown> = { status: "active", deletedAt: null };
+  if (query.category) match.category = new Types.ObjectId(query.category);
+  if (query.subcategory) match.subcategory = new Types.ObjectId(query.subcategory);
+  if (query.brand) match.brand = new Types.ObjectId(query.brand);
+  if (query.featured !== undefined) match.featured = query.featured;
+  if (query.minWarrantyMonths !== undefined) match["warranty.durationMonths"] = { $gte: query.minWarrantyMonths };
+
+  const minPrice = query.minPrice ?? query.minBasePrice;
+  const maxPrice = query.maxPrice ?? query.maxBasePrice;
+  const effectivePrice = { $ifNull: ["$salePrice", "$basePrice"] };
+  const expressions: Record<string, unknown>[] = [];
+  if (minPrice !== undefined) expressions.push({ $gte: [effectivePrice, minPrice] });
+  if (maxPrice !== undefined) expressions.push({ $lte: [effectivePrice, maxPrice] });
+  if (query.minDiscountPercent !== undefined) {
+    expressions.push({
+      $gte: [
+        { $cond: [{ $and: [{ $gt: ["$basePrice", 0] }, { $lt: ["$salePrice", "$basePrice"] }] }, { $multiply: [{ $divide: [{ $subtract: ["$basePrice", "$salePrice"] }, "$basePrice"] }, 100] }, 0] },
+        query.minDiscountPercent,
+      ],
+    });
+  }
+  if (expressions.length) match.$expr = expressions.length === 1 ? expressions[0] : { $and: expressions };
+
+  let escapedSearch: string | undefined;
+  if (query.q) {
+    escapedSearch = escapeRegex(query.q);
+    const taxonomy = await searchTaxonomyIds(query.q);
+    match.$or = [
+      { name: { $regex: escapedSearch, $options: "i" } },
+      { sku: { $regex: escapedSearch, $options: "i" } },
+      { tags: { $regex: escapedSearch, $options: "i" } },
+      ...(taxonomy.brands.length ? [{ brand: { $in: taxonomy.brands } }] : []),
+      ...(taxonomy.categories.length ? [{ category: { $in: taxonomy.categories } }, { subcategory: { $in: taxonomy.categories } }] : []),
+    ];
+  }
+
+  const pipeline: PipelineStage[] = [
+    { $match: match },
+    { $lookup: { from: ProductVariant.collection.name, let: { productId: "$_id" }, pipeline: [{ $match: { $expr: { $and: [{ $eq: ["$product", "$$productId"] }, { $eq: ["$status", "active"] }] } } }], as: "_activeVariants" } },
+    { $lookup: { from: Review.collection.name, let: { productId: "$_id" }, pipeline: [{ $match: { $expr: { $and: [{ $eq: ["$product", "$$productId"] }, { $eq: ["$status", "approved"] }] } } }, { $group: { _id: null, rating: { $avg: "$rating" }, reviewCount: { $sum: 1 } } }], as: "_ratingSummary" } },
+    {
+      $addFields: {
+        _effectivePrice: effectivePrice,
+        _availableStock: { $cond: ["$hasVariants", { $sum: { $map: { input: "$_activeVariants", as: "variant", in: { $cond: [{ $gt: ["$$variant.stock", "$$variant.reservedStock"] }, { $subtract: ["$$variant.stock", "$$variant.reservedStock"] }, 0] } } } }, { $cond: [{ $gt: ["$stock", "$reservedStock"] }, { $subtract: ["$stock", "$reservedStock"] }, 0] }] },
+        _rating: { $ifNull: [{ $arrayElemAt: ["$_ratingSummary.rating", 0] }, 0] },
+        _reviewCount: { $ifNull: [{ $arrayElemAt: ["$_ratingSummary.reviewCount", 0] }, 0] },
+        ...(escapedSearch ? { _relevance: { $switch: { branches: [
+          { case: { $eq: [{ $toLower: "$sku" }, query.q!.toLowerCase()] }, then: 100 },
+          { case: { $eq: [{ $toLower: "$name" }, query.q!.toLowerCase()] }, then: 90 },
+          { case: { $regexMatch: { input: "$name", regex: `^${escapedSearch}`, options: "i" } }, then: 70 },
+          { case: { $regexMatch: { input: "$name", regex: escapedSearch, options: "i" } }, then: 50 },
+        ], default: 20 } } } : {}),
+      },
+    },
+  ];
+
+  const postMatch: Record<string, unknown>[] = [];
+  if (query.minRating !== undefined) postMatch.push({ _rating: { $gte: query.minRating } });
+  if (query.availability === "in_stock") postMatch.push({ _availableStock: { $gt: 0 } });
+  if (query.availability === "out_of_stock") postMatch.push({ _availableStock: 0 });
+  const attributeFilters = [["Color", query.color], ["Storage", query.storage], ["RAM", query.ram], ["Capacity", query.capacity]].filter((entry): entry is [string, string] => Boolean(entry[1]));
+  for (const [name, value] of attributeFilters) {
+    postMatch.push({ _activeVariants: { $elemMatch: { attributes: { $elemMatch: { name: { $regex: `^${escapeRegex(name)}$`, $options: "i" }, value: { $regex: `^${escapeRegex(value)}$`, $options: "i" } } } } } });
+  }
+  if (postMatch.length) pipeline.push({ $match: postMatch.length === 1 ? postMatch[0]! : { $and: postMatch } });
+
+  pipeline.push(
+    { $sort: productSort(query) },
+    { $facet: { items: [{ $skip: (query.page - 1) * query.limit }, { $limit: query.limit }, { $project: { name: 1, slug: 1, sku: 1, brand: 1, category: 1, subcategory: 1, shortDescription: 1, images: 1, basePrice: 1, salePrice: 1, stock: 1, reservedStock: 1, hasVariants: 1, featured: 1, bestseller: 1, newArrival: 1, createdAt: 1 } }], count: [{ $count: "total" }] } },
+  );
+
+  const [result] = await Product.aggregate<{ items: Array<Record<string, unknown>>; count: Array<{ total: number }> }>(pipeline);
+  return { items: result?.items ?? [], total: result?.count[0]?.total ?? 0 };
+}
+
+export function findPublicProductBySlug(slug: string) {
+  return Product.findOne({ slug, status: "active", deletedAt: null }).select(publicFields).lean();
+}
+
+export async function findPublicProductContext(products: Array<{ _id: unknown; brand: unknown; category: unknown; subcategory?: unknown; images?: Array<{ asset: unknown }> }>) {
+  const productIds = products.map((product) => product._id);
+  const brandIds = [...new Set(products.map((product) => String(product.brand)))];
+  const categoryIds = [...new Set(products.flatMap((product) => [String(product.category), ...(product.subcategory ? [String(product.subcategory)] : [])]))];
+  const assetIds = [...new Set(products.flatMap((product) => product.images?.map((image) => String(image.asset)) ?? []))];
+
+  const [brands, categories, media, variantStock, ratings] = await Promise.all([
+    Brand.find({ _id: { $in: brandIds } }).select("name slug").lean(),
+    Category.find({ _id: { $in: categoryIds } }).select("name slug").lean(),
+    MediaAsset.find({ _id: { $in: assetIds }, status: "ready" }).select("publicUrl alt width height").lean(),
+    ProductVariant.aggregate<{ _id: Types.ObjectId; availableStock: number }>([{ $match: { product: { $in: productIds }, status: "active" } }, { $group: { _id: "$product", availableStock: { $sum: { $cond: [{ $gt: ["$stock", "$reservedStock"] }, { $subtract: ["$stock", "$reservedStock"] }, 0] } } } }]),
+    Review.aggregate<{ _id: Types.ObjectId; rating: number; reviewCount: number }>([{ $match: { product: { $in: productIds }, status: "approved" } }, { $group: { _id: "$product", rating: { $avg: "$rating" }, reviewCount: { $sum: 1 } } }]),
+  ]);
+
+  return {
+    brands: new Map(brands.map((brand) => [String(brand._id), { id: String(brand._id), name: brand.name, slug: brand.slug }])),
+    categories: new Map(categories.map((category) => [String(category._id), { id: String(category._id), name: category.name, slug: category.slug }])),
+    media: new Map(media.map((asset) => [String(asset._id), { id: String(asset._id), url: asset.publicUrl, alt: asset.alt, width: asset.width, height: asset.height }])),
+    variantStock: new Map(variantStock.map((item) => [String(item._id), item.availableStock])),
+    ratings: new Map(ratings.map((item) => [String(item._id), { rating: item.rating, reviewCount: item.reviewCount }])),
+  };
+}

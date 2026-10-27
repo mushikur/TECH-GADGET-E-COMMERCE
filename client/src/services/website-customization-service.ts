@@ -1,0 +1,71 @@
+import type { ApiSuccess } from "@tech-commerce/shared";
+
+import { apiClient } from "./api-client";
+
+export type WebsiteLocale = "en" | "bn";
+export type WebsiteSectionType = "hero" | "banner" | "product-section" | "category-section" | "brand-section" | "promotion" | "cta" | "testimonials" | "trust" | "newsletter";
+
+export interface WebsiteMedia {
+  id: string | null;
+  url: string;
+  alt: string;
+  width: number | null;
+  height: number | null;
+}
+
+export interface WebsiteCopy {
+  eyebrow?: string;
+  title: string;
+  description?: string;
+  ctaLabel?: string;
+}
+
+export interface WebsiteSectionItem {
+  key: string;
+  icon?: string;
+  en: WebsiteCopy;
+  bn: WebsiteCopy;
+}
+
+export interface WebsiteSection {
+  id: string;
+  key: string;
+  type: WebsiteSectionType;
+  enabled: boolean;
+  sortOrder: number;
+  content: Record<WebsiteLocale, WebsiteCopy>;
+  items: WebsiteSectionItem[];
+  media: WebsiteMedia | null;
+  ctaHref: string | null;
+  selection: {
+    source: string | null;
+    category: string | null;
+    brand: string | null;
+    products: string[];
+  } | null;
+}
+
+export interface WebsiteThemeSettings {
+  mode?: "light" | "dark" | "system";
+  buttonStyle?: "soft" | "rounded" | "pill";
+  radiusPx?: number;
+  fontKey?: "inter" | "system" | "bangla-friendly";
+  light?: Record<string, string>;
+  dark?: Record<string, string>;
+}
+
+export interface WebsiteCustomization {
+  brand: {
+    name: string;
+    defaultLocale: WebsiteLocale;
+    logo: WebsiteMedia | null;
+    favicon: WebsiteMedia | null;
+  };
+  theme: WebsiteThemeSettings | null;
+  homepage: { sections: WebsiteSection[] };
+}
+
+export async function getWebsiteCustomization() {
+  const response = await apiClient.get<ApiSuccess<WebsiteCustomization>>("/storefront/config");
+  return response.data.data;
+}
