@@ -1,6 +1,7 @@
-import type { ApiSuccess } from "@tech-commerce/shared";
+import type { ApiSuccess, CheckoutDeliveryArea } from "@tech-commerce/shared";
 
 import { apiClient } from "./api-client";
+import type { StorefrontImage } from "./storefront-service";
 
 export interface CartImage { url: string; alt: string; width?: number; height?: number }
 export interface CartAttribute { name: string; value: string }
@@ -15,27 +16,29 @@ export interface CartState {
 }
 export type PaymentMethodCode = "cash-on-delivery" | "bkash" | "nagad" | "sslcommerz" | "other-gateway";
 export interface PaymentMethodOption { code: PaymentMethodCode; label: string; kind: "cash-on-delivery" | "manual-wallet" | "gateway"; mode: "demo" | "live" | "not-applicable"; demo: boolean; instructions?: string }
-export interface CheckoutAddress {
-  name: string; phone: string; email?: string; locationId: string;
+export type CheckoutLocation = { deliveryArea: CheckoutDeliveryArea } | { locationId: string } | { districtCode: string; area: string };
+export type CheckoutAddress = CheckoutLocation & {
+  name: string; phone: string; email?: string;
   address: string; addressLine2?: string; postalCode?: string;
-}
+};
 export interface CheckoutQuote {
   subtotal: number; discount: number; deliveryCharge: number; paymentCharge: number; grandTotal: number;
   delivery: { ruleId: string; ruleName: string; scope: string; fee: number; baseFee: number; weightFee: number; freeDeliveryApplied: boolean; totalWeightGrams?: number; locationLabel: string; etaMinDays: number; etaMaxDays: number };
   paymentMethod: PaymentMethodOption; availablePaymentMethods: PaymentMethodOption[];
 }
+export interface QuickOrderItem { productId: string; variantId?: string; quantity: number }
 export interface OrderConfirmation {
   orderNumber: string; status: string; placedAt: string;
   customer: { name: string; phone: string; email?: string };
-  address: { line1: string; line2?: string; area: string; district: string; division: string };
+  address: { line1: string; line2?: string; area?: string; district?: string; division?: string };
   items: Array<{ name: string; sku: string; attributes: CartAttribute[]; quantity: number; unitPrice: number; lineTotal: number; image?: { url: string; alt?: string } }>;
   totals: { subtotal: number; discount: number; deliveryCharge: number; paymentCharge: number; grandTotal: number };
   delivery: { scope: string; locationLabel: string; zoneName?: string; freeDeliveryApplied: boolean; etaMinDays: number; etaMaxDays: number };
   payment: { method: PaymentMethodCode; status: string; mode: "demo" | "live" | "not-applicable"; demo: boolean; verification: "unverified" | "demo-simulated" | "live-verified"; provider?: string };
   tracking: { status: string; courier?: string; provider?: string; mode?: "demo" | "live"; demo: boolean; trackingNumber?: string; consignmentId?: string };
 }
-export interface PurchaseOption { id: string; sku: string; attributes: CartAttribute[]; price: number; originalPrice?: number; availableStock: number; inStock: boolean }
-export interface PurchaseOptions { productId: string; productName: string; hasVariants: boolean; options: PurchaseOption[] }
+export interface PurchaseOption { id: string; sku: string; attributes: CartAttribute[]; price: number; originalPrice?: number; availableStock: number; inStock: boolean; images?: StorefrontImage[] }
+export interface PurchaseOptions { productId: string; productName: string; hasVariants: boolean; options: PurchaseOption[]; price?: number; availableStock?: number; image?: CartImage }
 
 const data = <T>(response: { data: ApiSuccess<T> }) => response.data.data;
 
@@ -47,9 +50,9 @@ export const cartService = {
   async applyCoupon(code: string) { return data(await apiClient.put<ApiSuccess<CartState>>("/cart/coupon", { code })); },
   async removeCoupon() { return data(await apiClient.delete<ApiSuccess<CartState>>("/cart/coupon")); },
   async purchaseOptions(productId: string) { return data(await apiClient.get<ApiSuccess<PurchaseOptions>>(`/cart/purchase-options/${productId}`)); },
-  async options() { return data(await apiClient.get<ApiSuccess<{ guestCheckoutEnabled: boolean; paymentMethods: PaymentMethodOption[] }>>("/checkout/options")); },
-  async quote(address: CheckoutAddress, paymentMethod: PaymentMethodCode) { return data(await apiClient.post<ApiSuccess<CheckoutQuote>>("/checkout/quote", { address, paymentMethod })); },
-  async placeOrder(input: { address: CheckoutAddress; paymentMethod: PaymentMethodCode; idempotencyKey: string; customerNote?: string }) {
+  async options() { return data(await apiClient.get<ApiSuccess<{ guestCheckoutEnabled: boolean; paymentMethods: PaymentMethodOption[]; deliveryAreas: Array<{ area: CheckoutDeliveryArea; fee: number | null }> }>>("/checkout/options")); },
+  async quote(location: CheckoutLocation, paymentMethod: PaymentMethodCode, quickOrder?: QuickOrderItem) { return data(await apiClient.post<ApiSuccess<CheckoutQuote>>("/checkout/quote", { location, paymentMethod, quickOrder })); },
+  async placeOrder(input: { address: CheckoutAddress; paymentMethod: PaymentMethodCode; idempotencyKey: string; customerNote?: string; quickOrder?: QuickOrderItem }) {
     return data(await apiClient.post<ApiSuccess<{ order: OrderConfirmation; confirmationToken: string; duplicate: boolean }>>("/checkout/orders", input));
   },
   async confirmation(orderNumber: string, token?: string) { return data(await apiClient.get<ApiSuccess<OrderConfirmation>>(`/checkout/orders/${orderNumber}`, { params: token ? { token } : {} })); },

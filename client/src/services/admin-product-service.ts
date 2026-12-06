@@ -28,7 +28,7 @@ export interface AdminProductRecord {
   fullDescription?: string;
   specifications: Array<{ name: string; value: string }>;
   features: string[];
-  warranty: { durationMonths: number; terms?: string };
+  warranty?: { durationMonths: number; terms?: string };
   images: Array<{ asset: string; alt?: string; sortOrder: number }>;
   videos: Array<{ asset: string; alt?: string; sortOrder: number }>;
   basePrice: number;
@@ -41,7 +41,7 @@ export interface AdminProductRecord {
   bestseller: boolean;
   newArrival: boolean;
   tags: string[];
-  seo: { title?: string; description?: string };
+  seo?: { title?: string; description?: string };
   deletedAt?: string;
   createdAt: string;
   updatedAt: string;

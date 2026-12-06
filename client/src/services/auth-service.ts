@@ -1,6 +1,6 @@
 import type { ApiResponse, AuthResult, AuthUser } from "@tech-commerce/shared";
 
-import { apiClient, setAccessToken } from "./api-client";
+import { apiClient, refreshAuthSession, setAccessToken } from "./api-client";
 
 function dataOf<T>(response: ApiResponse<T>): T {
   if (!response.success) throw new Error(response.message);
@@ -18,7 +18,7 @@ export const authService = {
     acceptAuth(apiClient.post("/auth/register", input)),
   login: (input: { email: string; password: string }, admin = false) =>
     acceptAuth(apiClient.post(admin ? "/auth/admin/login" : "/auth/login", input)),
-  refresh: () => acceptAuth(apiClient.post("/auth/refresh")),
+  async refresh() { return (await refreshAuthSession()).user; },
   async logout(admin = false) {
     try { await apiClient.post(admin ? "/auth/admin/logout" : "/auth/logout"); }
     finally { setAccessToken(null); }

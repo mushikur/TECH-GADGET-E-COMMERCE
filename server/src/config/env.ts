@@ -30,6 +30,7 @@ const environmentSchema = z.object({
   VERIFICATION_TOKEN_TTL_MINUTES: z.coerce.number().int().min(5).max(1440).default(30),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
   TRUST_PROXY: booleanFromString,
+  SERVE_STOREFRONT: booleanFromString,
   MEDIA_STORAGE_PROVIDER: z.enum(["unconfigured", "cloudinary", "s3"]).default("unconfigured"),
   MEDIA_MAX_UPLOAD_MB: z.coerce.number().int().min(1).max(25).default(12),
   CLOUDINARY_CLOUD_NAME: z.string().min(1).optional(),

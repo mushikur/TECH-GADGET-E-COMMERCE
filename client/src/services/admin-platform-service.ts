@@ -1,4 +1,4 @@
-import type { ApiSuccess, PaginationMeta } from "@tech-commerce/shared";
+import type { ApiSuccess, PaginationMeta, StoreFooterSettings } from "@tech-commerce/shared";
 
 import { apiClient } from "./api-client";
 
@@ -9,7 +9,7 @@ export interface AdminOrderDetail {
   id: string; invoiceNumber: string; orderNumber: string; status: string; placedAt: string; updatedAt: string; currency: "BDT";
   brand: { name: string; logo?: { url: string; alt: string; width?: number; height?: number } };
   customer: { id?: string; name: string; phone: string; email?: string; account?: { displayName: string; status: string } };
-  address: { recipientName: string; phone: string; line1: string; line2?: string; area: string; district: string; division: string; postalCode?: string; countryCode?: string };
+  address: { recipientName: string; phone: string; line1: string; line2?: string; area?: string; district?: string; division?: string; postalCode?: string; countryCode?: string };
   delivery: { ruleName: string; scope: string; locationLabel: string; baseFee: number; weightFee: number; fee: number; freeDeliveryApplied: boolean; etaMinDays: number; etaMaxDays: number };
   items: Array<{ id: string; productId: string; variantId?: string; name: string; sku: string; attributes: Array<{ name: string; value: string }>; quantity: number; unitPrice: number; lineTotal: number; image?: { url: string; alt?: string }; warranty?: { durationMonths?: number; terms?: string } }>;
   totals: { subtotal: number; discount: number; delivery: number; paymentCharge: number; tax: number; grandTotal: number };
@@ -38,7 +38,7 @@ export interface AdminMediaVariant { key: string; format: "webp" | "avif"; width
 export interface AdminMedia { id: string; kind: "image" | "video" | "document"; purpose?: MediaPurpose; originalName?: string; storageProvider: string; storageKey: string; publicUrl?: string; mimeType: string; sizeBytes: number; width?: number; height?: number; checksumSha256?: string; variants?: AdminMediaVariant[]; version?: number; alt?: string; status: "uploading" | "processing" | "ready" | "failed" | "archived"; failureReason?: string; createdAt?: string; }
 export interface AdminPalette { primary?: string; primaryForeground?: string; secondary?: string; secondaryForeground?: string; accent?: string; background?: string; surface?: string; surfaceRaised?: string; text?: string; mutedText?: string; border?: string; success?: string; warning?: string; error?: string; }
 export interface AdminTheme { mode?: "light" | "dark" | "system"; buttonStyle?: "soft" | "rounded" | "pill"; radiusPx?: number; fontKey?: "inter" | "system" | "bangla-friendly"; light?: AdminPalette; dark?: AdminPalette; }
-export interface AdminSettings { id: string; siteName: string; logo?: string | null; favicon?: string | null; supportEmail?: string; defaultLocale: "en" | "bn"; currency: "BDT"; theme?: AdminTheme; }
+export interface AdminSettings { id: string; siteName: string; logo?: string | null; favicon?: string | null; supportEmail?: string | null; contactPhone?: string | null; whatsappPhone?: string | null; footer?: StoreFooterSettings; defaultLocale: "en" | "bn"; currency: "BDT"; theme?: AdminTheme; }
 export interface AdminNotification { id: string; subject?: string; body: string; status: string; createdAt: string; }
 export interface AdminSearchResults { products: Array<{ _id: string; name: string; sku: string }>; orders: Array<{ _id: string; orderNumber: string }>; customers: Array<{ _id: string; displayName: string; email?: string }>; categories: Array<{ _id: string; name: string }>; brands: Array<{ _id: string; name: string }>; }
 export interface AnalyticsMetrics { totalSales: number; paidRevenue: number; orders: number; productsSold: number; averageOrderValue: number; deliveryRevenue: number; discounts: number; cancelledOrders: number; refundedAmount: number; grossSales: number; productCost: number; grossProfit: number; profitMargin: number; }
@@ -92,7 +92,7 @@ export const adminPlatformService = {
   async updateMedia(id: string, input: Partial<AdminMedia>) { return unwrap(await apiClient.patch<ApiSuccess<AdminMedia>>(`/admin/platform/media/${id}`, input)); },
   async deleteMedia(id: string) { return unwrap(await apiClient.delete<ApiSuccess<{ id: string }>>(`/admin/platform/media/${id}`)); },
   async settings() { return unwrap(await apiClient.get<ApiSuccess<AdminSettings>>("/admin/platform/settings")); },
-  async updateSettings(input: Partial<Pick<AdminSettings, "siteName" | "logo" | "favicon" | "supportEmail" | "defaultLocale">>) { return unwrap(await apiClient.patch<ApiSuccess<AdminSettings>>("/admin/platform/settings", input)); },
+  async updateSettings(input: Partial<Pick<AdminSettings, "siteName" | "logo" | "favicon" | "supportEmail" | "defaultLocale" | "contactPhone" | "whatsappPhone" | "footer">>) { return unwrap(await apiClient.patch<ApiSuccess<AdminSettings>>("/admin/platform/settings", input)); },
   async updateTheme(input: AdminTheme) { return unwrap(await apiClient.patch<ApiSuccess<AdminSettings>>("/admin/platform/theme", input)); },
   async analytics(days: 3 | 7 | 30 = 7) { return unwrap(await apiClient.get<ApiSuccess<AdminAnalytics>>("/admin/platform/analytics", { params: { days } })); },
 };

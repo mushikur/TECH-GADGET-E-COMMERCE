@@ -18,4 +18,11 @@ describe("media image pipeline", () => {
     await expect(processUploadedImage(png, "image/jpeg", "general")).rejects.toMatchObject({ code: "MEDIA_MIME_MISMATCH" });
     await expect(processUploadedImage(png, "image/png", "hero")).rejects.toMatchObject({ code: "IMAGE_DIMENSIONS_TOO_SMALL" });
   });
+
+  it("accepts AVIF logos decoded by Sharp as HEIF with AV1 compression", async () => {
+    const source = await sharp({ create: { width: 96, height: 32, channels: 4, background: "#226699" } }).avif().toBuffer();
+    const result = await processUploadedImage(source, "image/avif", "brand-logo");
+    expect(result.files).toHaveLength(8);
+    await expect(processUploadedImage(source, "image/png", "brand-logo")).rejects.toMatchObject({ code: "MEDIA_MIME_MISMATCH" });
+  });
 });

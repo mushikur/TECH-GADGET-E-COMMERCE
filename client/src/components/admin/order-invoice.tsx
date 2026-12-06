@@ -10,15 +10,16 @@ const addressLine = (order: AdminOrderDetail) => [order.address.line1, order.add
 
 function InvoiceBrandLogo({ order }: { order: AdminOrderDetail }) {
   const [failed, setFailed] = useState(false);
+  const initials = order.brand.name.trim().split(/\s+/).slice(0, 2).map((word) => Array.from(word)[0]).join("").toUpperCase();
   return order.brand.logo && !failed
-    ? <img src={order.brand.logo.url} alt={order.brand.logo.alt} onError={() => setFailed(true)} />
-    : <span className="invoice-brand-mark" aria-hidden="true">TG</span>;
+    ? <img src={order.brand.logo.url} alt="" onError={() => setFailed(true)} />
+    : <span className="invoice-brand-mark" aria-hidden="true">{initials}</span>;
 }
 
 export function OrderInvoice({ order, layout = "a4" }: { order: AdminOrderDetail; layout?: InvoiceLayout }) {
   return <article className={`invoice-sheet invoice-sheet--${layout}`} data-testid="order-invoice">
     <header className="invoice-header">
-      <div className="invoice-brand"><InvoiceBrandLogo order={order} /><div><strong>{order.brand.name}</strong><span>Premium technology</span></div></div>
+      <div className="invoice-brand"><InvoiceBrandLogo key={order.brand.logo?.url} order={order} /><strong>{order.brand.name}</strong></div>
       <div className="invoice-heading"><p>Tax invoice</p><h1>Invoice</h1><span>{order.invoiceNumber}</span></div>
     </header>
 

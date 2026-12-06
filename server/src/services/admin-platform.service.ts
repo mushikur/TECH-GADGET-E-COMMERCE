@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import mongoose, { Types } from "mongoose";
+import { DEFAULT_STORE_NAME } from "@tech-commerce/shared";
 
 import { processUploadedImage } from "../media/image-pipeline.js";
 import { mediaStorage } from "../media/storage-adapters.js";
@@ -8,7 +9,7 @@ import { Coupon, InventoryMovement, Order, Payment, Product, ProductVariant, Shi
 import * as repository from "../repositories/admin-platform.repository.js";
 import { AppError } from "../utils/app-error.js";
 import { paginationMeta } from "../utils/pagination.js";
-import type { AdminListQuery, AnalyticsQuery, CmsInput, CouponInput, MediaAssignmentInput, MediaInput, MediaListQuery, MediaUploadInput, OrderListQuery } from "../validators/admin-platform.validator.js";
+import type { AdminListQuery, AnalyticsQuery, CmsInput, CouponInput, MediaAssignmentInput, MediaInput, MediaListQuery, MediaUploadInput, OrderListQuery, SettingsUpdateInput } from "../validators/admin-platform.validator.js";
 
 type PlainRecord = Record<string, unknown> & { _id?: Types.ObjectId; __v?: number };
 // Mongoose lean/populate unions are intentionally normalized at this API boundary.
@@ -112,7 +113,7 @@ export async function orderDetail(orderNumber: string) {
     returns: returnRows.map((entry) => ({ id: String(entry._id), returnNumber: entry.returnNumber, status: entry.status, reason: entry.reason, details: entry.details, item: entry.item, history: (entry.history as DynamicRecord[]).map((history) => ({ status: history.status, at: dateValue(history.at), note: history.note })) })),
     timeline,
     cancellation: orderData.cancelledAt ? { at: dateValue(orderData.cancelledAt), reason: orderData.cancellationReason ?? "Cancelled by Admin." } : undefined,
-    brand: { name: settingsData?.siteName ?? "Tech Gadget", ...(logo?.publicUrl ? { logo: { url: logo.publicUrl, alt: logo.alt ?? settingsData?.siteName ?? "Brand logo", width: logo.width, height: logo.height } } : {}) },
+    brand: { name: settingsData?.siteName ?? DEFAULT_STORE_NAME, ...(logo?.publicUrl ? { logo: { url: logo.publicUrl, alt: logo.alt ?? settingsData?.siteName ?? "Brand logo", width: logo.width, height: logo.height } } : {}) },
   };
 }
 
@@ -218,7 +219,9 @@ export async function deleteHomepageBlock(id: string) {
 
 export async function media(query: MediaListQuery) { const [items, total] = await repository.listMedia(query); return paginated(items, total, query); }
 export async function createMedia(input: MediaInput) { const asset = new repository.MediaAsset(input as never); await asset.save(); return record(asset.toObject()); }
-async function preparedUpload(file: Express.Multer.File, input: MediaUploadInput) {
+type ImageUploadSource = Pick<Express.Multer.File, "buffer" | "mimetype" | "originalname">;
+
+async function preparedUpload(file: ImageUploadSource, input: MediaUploadInput) {
   if (!file?.buffer?.length) throw new AppError(400, "MEDIA_FILE_REQUIRED", "Choose an image to upload.");
   return processUploadedImage(file.buffer, file.mimetype, input.purpose);
 }
@@ -244,7 +247,7 @@ export async function uploadMedia(file: Express.Multer.File, input: MediaUploadI
     throw error;
   }
 }
-export async function replaceMedia(id: string, file: Express.Multer.File, input: MediaUploadInput) {
+export async function replaceMedia(id: string, file: ImageUploadSource, input: MediaUploadInput) {
   const asset = await repository.mediaForAdmin(id);
   if (!asset) throw new AppError(404, "MEDIA_NOT_FOUND", "Media asset was not found.");
   if (asset.kind !== "image") throw new AppError(409, "MEDIA_REPLACE_UNSUPPORTED", "Only image assets can be replaced through this workflow.");
@@ -268,7 +271,7 @@ export async function deleteMedia(id: string) {
   const asset = await repository.mediaForAdmin(id);
   if (!asset) throw new AppError(404, "MEDIA_NOT_FOUND", "Media asset was not found.");
   if (await repository.mediaReferenceCount(id)) throw new AppError(409, "MEDIA_IN_USE", "This media asset is referenced and cannot be deleted. Replace it or remove every assignment first.");
-  if (["cloudinary", "s3", "test"].includes(asset.storageProvider)) {
+  if (["cloudinary", "s3", "test", "local"].includes(asset.storageProvider)) {
     const keys = [...new Set([asset.storageKey, ...asset.variants.map((variant) => variant.storageKey)])];
     await mediaStorage(asset.storageProvider).deleteObjects(keys);
   }
@@ -284,7 +287,7 @@ export async function assignMedia(id: string, input: MediaAssignmentInput) {
 }
 
 async function editableSettings() {
-  return (await repository.settings()) ?? repository.SiteSettings.create({ key: "main", siteName: "Tech Gadget" });
+  return (await repository.settings()) ?? repository.SiteSettings.create({ key: "main", siteName: DEFAULT_STORE_NAME });
 }
 export async function getSettings() { return record((await editableSettings()).toObject()); }
 export async function updateTheme(input: Record<string, unknown>) {
@@ -292,10 +295,19 @@ export async function updateTheme(input: Record<string, unknown>) {
   current.set("theme", { ...(current.get("theme") as Record<string, unknown> ?? {}), ...input });
   await current.save(); return record(current.toObject());
 }
-export async function updateSettings(input: { siteName?: string; supportEmail?: string; defaultLocale?: "en" | "bn"; logo?: string | null; favicon?: string | null }) {
+export async function updateSettings(input: SettingsUpdateInput) {
   for (const field of ["logo", "favicon"] as const) {
     const value = input[field];
     if (value && !(await repository.readyImageForAdmin(value))) throw new AppError(422, "INVALID_BRAND_MEDIA", `${field} must reference a ready image asset.`, [{ field, message: "Choose a ready image from the media library." }]);
   }
-  const current = await editableSettings(); Object.assign(current, input); await current.save(); return record(current.toObject());
+  const current = await editableSettings();
+  const { footer, ...settings } = input;
+  Object.assign(current, settings);
+  if (footer) {
+    const previous = current.toObject().footer;
+    const { socialLinks, ...contact } = footer;
+    current.set("footer", { ...previous, ...contact, ...(socialLinks ? { socialLinks: { ...previous?.socialLinks, ...socialLinks } } : {}) });
+  }
+  await current.save();
+  return record(current.toObject());
 }

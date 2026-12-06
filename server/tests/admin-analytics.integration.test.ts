@@ -45,7 +45,8 @@ integration("admin sales and profit analytics", () => {
   };
 
   beforeAll(async () => {
-    await mongoose.connect(uri!, { serverSelectionTimeoutMS: 5_000 });
+    // Analytics totals include every order in the period, including orders from other suites.
+    await mongoose.connect(uri!, { dbName: `commerce_analytics_test_${suffix.toLowerCase()}`, serverSelectionTimeoutMS: 5_000 });
     await Promise.all([User.init(), Product.init(), Order.init()]);
     const passwordHash = await hashPassword(password);
     const [admin, customer] = await Promise.all([

@@ -1,9 +1,11 @@
 import { CmsBlock, SiteSettings } from "../models/index.js";
 
 export const storefrontSettings = () => SiteSettings.findOne({ key: "main" })
-  .select("siteName logo favicon defaultLocale theme")
-  .populate("logo favicon", "kind publicUrl alt width height status")
+  .select("siteName logo favicon defaultLocale theme contactPhone whatsappPhone footer")
+  .populate("logo favicon", "kind publicUrl alt width height status storageProvider storageKey")
   .lean();
+
+export const storefrontName = () => SiteSettings.findOne({ key: "main" }).select("siteName").lean();
 
 export const publishedHomepageSections = (now = new Date()) => CmsBlock.find({
   sectionKey: { $type: "string" },
@@ -14,6 +16,6 @@ export const publishedHomepageSections = (now = new Date()) => CmsBlock.find({
   ],
 })
   .select("sectionKey sectionType translations items media ctaHref selection enabled sortOrder")
-  .populate("media", "kind publicUrl alt width height status")
+  .populate("media", "kind publicUrl alt width height status storageProvider storageKey")
   .sort({ sortOrder: 1, createdAt: 1 })
   .lean();

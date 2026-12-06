@@ -3,6 +3,7 @@ import { v2 as cloudinary } from "cloudinary";
 
 import { env } from "../config/env.js";
 import { AppError } from "../utils/app-error.js";
+import { localMediaEnabled, LocalMediaStorageAdapter } from "./local-storage.js";
 import type { MediaStorageAdapter, StoreImageInput, StoredMediaFile } from "./media-types.js";
 
 const cleanSegment = (value: string) => value.replace(/[^a-z0-9-]/gi, "-").replace(/-+/g, "-").replace(/^-|-$/g, "").toLowerCase();
@@ -80,6 +81,7 @@ class TestMediaStorageAdapter implements MediaStorageAdapter {
 
 const testAdapter = new TestMediaStorageAdapter();
 export function mediaStorage(provider?: string): MediaStorageAdapter {
+  if (localMediaEnabled && (provider === undefined || provider === "local")) return new LocalMediaStorageAdapter();
   const selected = provider ?? (env.NODE_ENV === "test" && env.MEDIA_STORAGE_PROVIDER === "unconfigured" ? "test" : env.MEDIA_STORAGE_PROVIDER);
   if (selected === "cloudinary") return new CloudinaryMediaStorageAdapter();
   if (selected === "s3") return new S3MediaStorageAdapter();

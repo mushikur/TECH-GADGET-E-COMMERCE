@@ -96,8 +96,11 @@ export async function findPublicProducts(query: ProductListQuery) {
   if (query.availability === "in_stock") postMatch.push({ _availableStock: { $gt: 0 } });
   if (query.availability === "out_of_stock") postMatch.push({ _availableStock: 0 });
   const attributeFilters = [["Color", query.color], ["Storage", query.storage], ["RAM", query.ram], ["Capacity", query.capacity]].filter((entry): entry is [string, string] => Boolean(entry[1]));
-  for (const [name, value] of attributeFilters) {
-    postMatch.push({ _activeVariants: { $elemMatch: { attributes: { $elemMatch: { name: { $regex: `^${escapeRegex(name)}$`, $options: "i" }, value: { $regex: `^${escapeRegex(value)}$`, $options: "i" } } } } } });
+  if (attributeFilters.length) {
+    const requiredAttributes = attributeFilters.map(([name, value]) => ({
+      $elemMatch: { name: { $regex: `^${escapeRegex(name)}$`, $options: "i" }, value: { $regex: `^${escapeRegex(value)}$`, $options: "i" } },
+    }));
+    postMatch.push({ _activeVariants: { $elemMatch: { attributes: { $all: requiredAttributes } } } });
   }
   if (postMatch.length) pipeline.push({ $match: postMatch.length === 1 ? postMatch[0]! : { $and: postMatch } });
 
@@ -111,8 +114,32 @@ export async function findPublicProducts(query: ProductListQuery) {
 }
 
 export function findPublicProductBySlug(slug: string) {
-  return Product.findOne({ slug, status: "active", deletedAt: null }).select(publicFields).lean();
+  return Product.findOne({ slug, status: "active", deletedAt: null }).select(`${publicFields} fullDescription specifications features warranty videos`).lean();
 }
+
+export async function findProductSharePreview(slug: string, variantId?: string, photoId?: string) {
+  const product = await Product.findOne({ slug, status: "active", deletedAt: null }).select("name shortDescription images hasVariants").lean();
+  if (!product) return null;
+
+  const variant = variantId && product.hasVariants
+    ? await ProductVariant.findOne({ _id: variantId, product: product._id, status: "active" }).select("images").lean()
+    : null;
+  const imageIds = [...new Set([...(variant?.images ?? []), ...(product.images ?? [])].map(({ asset }) => String(asset)))];
+  const priority = photoId && imageIds.includes(photoId) ? [photoId, ...imageIds.filter((id) => id !== photoId)] : imageIds;
+  const images = priority.length ? await MediaAsset.find({ _id: { $in: priority }, kind: "image", status: "ready" }).select("publicUrl alt").lean() : [];
+  const readyImages = new Map(images.map((image) => [String(image._id), image]));
+  const selected = priority.find((id) => Boolean(readyImages.get(id)?.publicUrl));
+  return {
+    name: product.name,
+    description: product.shortDescription ?? "",
+    variantId: variant ? String(variant._id) : undefined,
+    photoId: selected,
+    image: selected ? readyImages.get(selected) : undefined,
+  };
+}
+
+export const findPublicReviews = (productId: Types.ObjectId) => Review.find({ product: productId, status: "approved" })
+  .select("rating title body createdAt").sort({ createdAt: -1 }).limit(10).lean();
 
 export async function findPublicProductContext(products: Array<{ _id: unknown; brand: unknown; category: unknown; subcategory?: unknown; images?: Array<{ asset: unknown }> }>) {
   const productIds = products.map((product) => product._id);
@@ -123,7 +150,7 @@ export async function findPublicProductContext(products: Array<{ _id: unknown; b
   const [brands, categories, media, variantStock, ratings] = await Promise.all([
     Brand.find({ _id: { $in: brandIds } }).select("name slug").lean(),
     Category.find({ _id: { $in: categoryIds } }).select("name slug").lean(),
-    MediaAsset.find({ _id: { $in: assetIds }, status: "ready" }).select("publicUrl alt width height").lean(),
+    MediaAsset.find({ _id: { $in: assetIds }, status: "ready" }).select("publicUrl alt width height kind mimeType").lean(),
     ProductVariant.aggregate<{ _id: Types.ObjectId; availableStock: number }>([{ $match: { product: { $in: productIds }, status: "active" } }, { $group: { _id: "$product", availableStock: { $sum: { $cond: [{ $gt: ["$stock", "$reservedStock"] }, { $subtract: ["$stock", "$reservedStock"] }, 0] } } } }]),
     Review.aggregate<{ _id: Types.ObjectId; rating: number; reviewCount: number }>([{ $match: { product: { $in: productIds }, status: "approved" } }, { $group: { _id: "$product", rating: { $avg: "$rating" }, reviewCount: { $sum: 1 } } }]),
   ]);
@@ -131,7 +158,7 @@ export async function findPublicProductContext(products: Array<{ _id: unknown; b
   return {
     brands: new Map(brands.map((brand) => [String(brand._id), { id: String(brand._id), name: brand.name, slug: brand.slug }])),
     categories: new Map(categories.map((category) => [String(category._id), { id: String(category._id), name: category.name, slug: category.slug }])),
-    media: new Map(media.map((asset) => [String(asset._id), { id: String(asset._id), url: asset.publicUrl, alt: asset.alt, width: asset.width, height: asset.height }])),
+    media: new Map(media.map((asset) => [String(asset._id), { id: String(asset._id), url: asset.publicUrl, alt: asset.alt, width: asset.width, height: asset.height, kind: asset.kind, mimeType: asset.mimeType }])),
     variantStock: new Map(variantStock.map((item) => [String(item._id), item.availableStock])),
     ratings: new Map(ratings.map((item) => [String(item._id), { rating: item.rating, reviewCount: item.reviewCount }])),
   };

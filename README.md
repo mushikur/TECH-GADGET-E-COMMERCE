@@ -1,5 +1,7 @@
 # Premium Technology Commerce
 
+The storefront now includes home, personal care, winterwear, fitness, travel and automotive collections alongside tech. For production hosting, use [the deployment guide](DEPLOYMENT.md).
+
 Phase 01 established the MERN foundation; Phase 02 added the premium design system; Phase 03 added Mongoose persistence; Phase 04 added the versioned REST API; Phase 05 added customer and admin authentication; Phase 06 added product management; Phase 07 adds professional gadget discovery; Phase 08 adds the premium customer storefront; and Phase 10 adds the server-authoritative cart and one-page checkout.
 
 ## Architecture
@@ -177,7 +179,9 @@ Open `/design-system` in the running storefront to inspect all reusable componen
    npm run dev
    ```
 
-   The default storefront is `http://localhost:5173`; the default API health endpoint is `http://localhost:4000/api/v1/health`.
+   Run this command from the project root in the VS Code terminal with the MongoDB replica set from `server/.env` running. It starts both Vite and Express. Open the URL printed by Vite. It normally uses `http://localhost:5173` and may pick another port if a preview is already open. Go to `/api/v1/health` on that same URL to check the database connection. An existing development server on port 4000 should be reused or stopped before launching a second copy.
+
+   Upload a custom logo under **Admin → Settings → Store logo**. If the store has no uploaded logo, it shows the animated shop initial. The animation respects the device's reduced-motion setting.
 
 ## Quality commands
 

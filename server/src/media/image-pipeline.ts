@@ -27,7 +27,7 @@ export async function processUploadedImage(buffer: Buffer, declaredMimeType: str
   } catch {
     throw new AppError(422, "INVALID_IMAGE_CONTENT", "The uploaded file is not a valid, decodable image.");
   }
-  const format = metadata.format as keyof typeof mimeByFormat | undefined;
+  const format = (metadata.format === "heif" && metadata.compression === "av1" ? "avif" : metadata.format) as keyof typeof mimeByFormat | undefined;
   const detectedMimeType = format ? mimeByFormat[format] : undefined;
   if (!detectedMimeType || detectedMimeType !== declaredMimeType.toLowerCase()) {
     throw new AppError(422, "MEDIA_MIME_MISMATCH", "The file content does not match its declared MIME type.");

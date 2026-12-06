@@ -39,6 +39,20 @@ export interface StorefrontProduct {
   createdAt: string;
 }
 
+export interface StorefrontProductDetail extends StorefrontProduct {
+  fullDescription: string;
+  specifications: Array<{ name: string; value: string }>;
+  features: string[];
+  warranty: { durationMonths: number; terms?: string } | null;
+  videos: Array<{ url: string; label: string; type: string }>;
+  reviews: Array<{ id: string; rating: number; title?: string; body: string; createdAt: string }>;
+}
+
+export async function getStorefrontProduct(slug: string) {
+  const response = await apiClient.get<ApiSuccess<StorefrontProductDetail>>(`/products/${encodeURIComponent(slug)}`);
+  return response.data.data;
+}
+
 interface ProductListResponse extends ApiSuccess<StorefrontProduct[]> {
   meta: { pagination: PaginationMeta };
 }

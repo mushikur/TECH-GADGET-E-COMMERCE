@@ -10,4 +10,9 @@ coverage/
 Thumbs.db
 .vite/
 .runtime/
+.cache/
+.data/
+.tools/
+.logs/
+.tmp/
 

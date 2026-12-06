@@ -11,7 +11,7 @@ export interface AccountOrderDetail {
   orderNumber: string; status: string; placedAt: string; currency: "BDT";
   items: Array<{ id: string; productId: string; variantId?: string; name: string; sku: string; attributes: Array<{ name: string; value: string }>; quantity: number; unitPrice: number; lineTotal: number; image?: { url: string; alt: string }; returnEligible: boolean }>;
   totals: { subtotal: number; discount: number; delivery: number; paymentCharge: number; tax: number; grandTotal: number };
-  address: { name: string; phone: string; line1: string; line2?: string; area: string; district: string; division: string; postalCode?: string };
+  address: { name: string; phone: string; line1: string; line2?: string; area?: string; district?: string; division?: string; postalCode?: string };
   delivery: { ruleName: string; scope: string; locationLabel: string; fee: number; freeDeliveryApplied: boolean; etaMinDays: number; etaMaxDays: number };
   payment: { method: string; title: string; status: string; mode: string; verification: string; provider?: string; transactionId?: string };
   shipment: { status: string; courier?: string; provider?: string; mode?: string; demo: boolean; trackingNumber?: string; consignmentId?: string; lastUpdate: string };

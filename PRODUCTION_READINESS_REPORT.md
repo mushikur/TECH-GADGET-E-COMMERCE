@@ -1,5 +1,26 @@
 # Production Readiness Audit
 
+## Deployment preparation · 2026-12-04
+
+- Admin Settings now stores separate public phone and WhatsApp numbers. Browser inspection verified the settings form, and tests verified the saved numbers, clearing the buttons, and their storefront link destinations.
+- The deployment guide now covers Atlas access, Cloudinary credentials, and how to carry over the existing store data. The MongoDB transaction check passed against an isolated local replica set. Running the demo seed twice created 24 products on the first run and zero duplicates on the second.
+- The brand-media migration dry run found a saved test logo and confirmed its MongoDB reference stayed intact. The production check can verify a temporary cloud upload, public access, and cleanup once credentials are available.
+- All 111 automated tests passed. TypeScript, lint, both production builds, and the production dependency audit also passed.
+- The deployed domain, production MongoDB connection, and cloud storage access still need configuration and a staging check. No public deployment was made during this pass. [Deployment guide](DEPLOYMENT.md)
+
+## Follow-up audit · 2026-12-04
+
+**Release status: NOT READY for public production.** The local storefront, Admin, and MongoDB are running. The deployment guide covers the target setup. A Docker image build and staging smoke test remain pending because Docker and a configured production environment were unavailable. [Deployment guide](DEPLOYMENT.md)
+
+- **Branding.** Admin Settings includes an image chooser, preview, and Save logo action. The upload pipeline validates and optimizes the image, and MongoDB stores the storefront logo reference. An isolated test signed in as an admin, uploaded a PNG, saved it as the logo, confirmed the MongoDB reference, fetched the public WebP, and checked that the media library protects the referenced logo from deletion.
+- **Automated checks.** The frontend suite passed 26 tests and the MongoDB-backed backend suite passed 82 tests. TypeScript, lint, and both production builds passed. The dependency audit reported zero known vulnerabilities.
+- **Storefront.** Product detail pages now show available options, imagery, stock, pricing, reviews and product information. Quick checkout preserves the selected option and quantity. Wishlist buttons save to the signed-in customer account, and guests are prompted to sign in. Combined attribute filters match one real variant.
+- **Responsive browser checks.** At 320 px, the homepage, catalog, product detail, checkout, Admin Settings, and Admin Orders showed no page overflow. The catalog filter drawer opened at that width. At 390 px, catalog search opened a product detail page, and a two-unit quick order displayed its server-calculated subtotal and delivery charge. The storefront menu exposed categories and wishlist at 768 px. Admin’s logo form was visible at 1440 px. Results are from desktop browser emulation.
+- **Security and data integrity.** Compatible dependency updates cleared the reported vulnerabilities. Logo images use the existing authenticated upload endpoint and approved media formats. The checkout regression suite covers duplicate delivery-area listings, persisted rates, order snapshots, stock and duplicate submissions.
+- **Production configuration.** A public HTTPS deployment, production MongoDB and backups, encryption secrets, Cloudinary or S3, and email/SMS delivery still require host configuration and verification. Keep unverified live payment and courier integrations disabled. Local checkout and test integrations do not establish live provider readiness.
+
+The original Phase 20 results follow as historical context.
+
 Audit date: 2026-10-23  
 Application timezone: `Asia/Dhaka`  
 Scope: Phase 20 final production-readiness audit  
@@ -239,7 +260,6 @@ Payment and courier provider credentials are entered through protected Admin set
 
 | Variable | Production requirement |
 | --- | --- |
-| `VITE_APP_NAME` | Customer-visible initial app name; runtime theme settings may override the brand. |
 | `VITE_API_URL` | Public HTTPS API base ending in `/api/v1`. |
 
 ## MongoDB setup
@@ -313,8 +333,6 @@ Until all five steps pass, keep the payment method disabled or clearly in DEMO m
 
 ### Application blockers
 
-- Build and register the customer product-detail page, including valid-combination variant selection, gallery/video, delivery/return information, reviews, and accessible mobile purchase CTA.
-- Connect storefront wishlist actions to the authenticated wishlist service and define a clear guest-login/persistence experience.
 - Configure real email and phone verification/reset delivery adapters before relying on those flows operationally.
 
 ### Infrastructure/integration blockers
@@ -329,4 +347,4 @@ Until all five steps pass, keep the payment method disabled or clearly in DEMO m
 
 # NOT READY
 
-The build is technically stable and the tested demo commerce path is strong, but a core product-detail experience and persistent storefront wishlist are incomplete. In addition, all external payment/courier integrations remain DEMO or NOT CONFIGURED, with no VERIFIED LIVE provider. The application must not be represented as production ready until the application blockers are completed and each intended live provider is verified with real credentials in its official environment.
+The local build is available for review. Public production readiness depends on a successful staging deployment, verified cloud media storage and notification delivery, and provider-environment testing for every live payment or courier method the store enables.

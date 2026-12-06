@@ -1,3 +1,5 @@
+import { DEFAULT_STORE_NAME } from "@tech-commerce/shared";
+
 import { SiteSettings } from "../models/experience.js";
 import { PaymentProviderConfiguration } from "../models/fulfillment.js";
 import type { CheckoutSettingsInput } from "../validators/admin-checkout-settings.validator.js";
@@ -6,7 +8,7 @@ export const findAdminCheckoutSettings = () => SiteSettings.findOne({ key: "main
 
 export const saveAdminCheckoutSettings = (checkout: CheckoutSettingsInput) => SiteSettings.findOneAndUpdate(
   { key: "main" },
-  { $set: { checkout }, $setOnInsert: { siteName: "Premium Tech" } },
+  { $set: { checkout }, $setOnInsert: { siteName: DEFAULT_STORE_NAME } },
   { returnDocument: "after", upsert: true, runValidators: true, setDefaultsOnInsert: true },
 ).select("checkout").lean();
 

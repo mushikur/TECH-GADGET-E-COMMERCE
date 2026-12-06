@@ -22,6 +22,7 @@ const ResetPasswordPage = lazy(() => import("@/pages/reset-password-page").then(
 const AdminProductsPage = lazy(() => import("@/pages/admin-products-page").then((module) => ({ default: module.AdminProductsPage })));
 const AdminProductFormPage = lazy(() => import("@/pages/admin-product-form-page").then((module) => ({ default: module.AdminProductFormPage })));
 const ShopPage = lazy(() => import("@/pages/shop-page").then((module) => ({ default: module.ShopPage })));
+const ProductPage = lazy(() => import("@/pages/product-page").then((module) => ({ default: module.ProductPage })));
 const AdminTaxonomyPage = lazy(() => import("@/pages/admin-taxonomy-page").then((module) => ({ default: module.AdminTaxonomyPage })));
 const AdminCheckoutSettingsPage = lazy(() => import("@/pages/admin-checkout-settings-page").then((module) => ({ default: module.AdminCheckoutSettingsPage })));
 const AdminDeliverySettingsPage = lazy(() => import("@/pages/admin-delivery-settings-page").then((module) => ({ default: module.AdminDeliverySettingsPage })));
@@ -80,6 +81,7 @@ export const router = createBrowserRouter([
         ),
       },
       { path: "shop", element: suspense(<ShopPage />) },
+      { path: "products/:slug", element: suspense(<ProductPage />) },
       { path: "cart", element: suspense(<CartPage />) },
       { path: "checkout", element: suspense(<CheckoutPage />) },
       { path: "order-confirmation/:orderNumber", element: suspense(<OrderConfirmationPage />) },

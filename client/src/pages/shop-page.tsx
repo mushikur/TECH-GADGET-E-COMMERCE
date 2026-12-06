@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { motion, useReducedMotion } from "framer-motion";
-import { Filter, RotateCcw, Search, SlidersHorizontal, Sparkles } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { Filter, RotateCcw } from "lucide-react";
+import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 
 import { EmptyState } from "@/components/states/empty-state";
@@ -13,12 +13,13 @@ import { Drawer } from "@/components/ui/overlays";
 import { Pagination } from "@/components/ui/pagination";
 import { ProductCard } from "@/components/ui/product-card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { useStorefrontWishlist } from "@/hooks/use-storefront-wishlist";
 import { motionPresets, motionTransition } from "@/motion/presets";
 import { getDiscoveryFacets, getDiscoveryProducts, type DiscoveryFacets, type DiscoveryFilters, type DiscoverySort } from "@/services/discovery-service";
 import { getErrorMessage } from "@/utils/get-error-message";
-import { VariantPicker } from "@/components/cart/variant-picker";
+import { VariantPicker, type VariantSelection } from "@/components/cart/variant-picker";
 import { useCart } from "@/hooks/use-cart";
+import { useLocale } from "@/contexts/locale-context";
 import { useToast } from "@/components/ui/toast";
 import type { StorefrontProduct } from "@/services/storefront-service";
 
@@ -29,8 +30,9 @@ const numberParam = (params: URLSearchParams, key: string) => {
 
 function buildFilters(params: URLSearchParams): DiscoveryFilters {
   const value = (key: string) => params.get(key) || undefined;
+  const query = value("q")?.trim().slice(0, 80);
   return {
-    page: numberParam(params, "page") ?? 1, limit: 12, q: value("q"), category: value("category"), subcategory: value("subcategory"), brand: value("brand"),
+    page: numberParam(params, "page") ?? 1, limit: 12, q: query && query.length >= 2 ? query : undefined, category: value("category"), subcategory: value("subcategory"), brand: value("brand"),
     minPrice: numberParam(params, "minPrice"), maxPrice: numberParam(params, "maxPrice"), minRating: numberParam(params, "minRating"),
     availability: value("availability") as DiscoveryFilters["availability"], color: value("color"), storage: value("storage"), ram: value("ram"), capacity: value("capacity"),
     minWarrantyMonths: numberParam(params, "minWarrantyMonths"), minDiscountPercent: numberParam(params, "minDiscountPercent"), sort: (value("sort") as DiscoverySort | undefined) ?? "relevance",
@@ -47,6 +49,10 @@ interface FilterPanelProps {
 
 function FilterPanel({ facets, filters, setFilter, reset, onDone }: FilterPanelProps) {
   const selectedCategory = facets?.categories.find(({ id }) => id === filters.category);
+  const updatePrice = (key: "minPrice" | "maxPrice", input: HTMLInputElement) => {
+    if (!input.reportValidity()) return;
+    setFilter(key, input.value ? Math.round(input.valueAsNumber * 100) : undefined);
+  };
   return <div className="grid gap-5">
     <div className="flex items-center justify-between gap-3"><h2 className="font-semibold text-foreground">Refine results</h2><Button size="sm" variant="ghost" onClick={reset}><RotateCcw className="size-3.5" />Reset</Button></div>
     <Select label="Category" value={filters.category ?? ""} onChange={(event) => setFilter("category", event.target.value)}>
@@ -59,8 +65,8 @@ function FilterPanel({ facets, filters, setFilter, reset, onDone }: FilterPanelP
       <option value="">All brands</option>{facets?.brands.map((item) => <option value={item.id} key={item.id}>{item.name} ({item.productCount})</option>)}
     </Select>
     <div className="grid grid-cols-2 gap-3">
-      <Input key={`min-${filters.minPrice ?? ""}`} label="Min price" type="number" min="0" defaultValue={filters.minPrice ?? ""} placeholder={String(facets?.priceRange.min ?? 0)} onBlur={(event) => setFilter("minPrice", event.target.value ? Number(event.target.value) : undefined)} />
-      <Input key={`max-${filters.maxPrice ?? ""}`} label="Max price" type="number" min="0" defaultValue={filters.maxPrice ?? ""} placeholder={String(facets?.priceRange.max ?? 0)} onBlur={(event) => setFilter("maxPrice", event.target.value ? Number(event.target.value) : undefined)} />
+      <Input key={`min-${filters.minPrice ?? ""}`} label="Min price (৳)" type="number" min="0" step="0.01" max={filters.maxPrice === undefined ? undefined : filters.maxPrice / 100} defaultValue={filters.minPrice === undefined ? "" : filters.minPrice / 100} placeholder={String((facets?.priceRange.min ?? 0) / 100)} onBlur={(event) => updatePrice("minPrice", event.currentTarget)} />
+      <Input key={`max-${filters.maxPrice ?? ""}`} label="Max price (৳)" type="number" min={(filters.minPrice ?? 0) / 100} step="0.01" defaultValue={filters.maxPrice === undefined ? "" : filters.maxPrice / 100} placeholder={String((facets?.priceRange.max ?? 0) / 100)} onBlur={(event) => updatePrice("maxPrice", event.currentTarget)} />
     </div>
     <Select label="Rating" value={filters.minRating ?? ""} onChange={(event) => setFilter("minRating", event.target.value)}><option value="">Any rating</option><option value="4">4★ & up</option><option value="3">3★ & up</option><option value="2">2★ & up</option></Select>
     <Select label="Availability" value={filters.availability ?? ""} onChange={(event) => setFilter("availability", event.target.value)}><option value="">All stock states</option><option value="in_stock">In stock</option><option value="out_of_stock">Out of stock</option></Select>
@@ -73,24 +79,15 @@ function FilterPanel({ facets, filters, setFilter, reset, onDone }: FilterPanelP
 
 export function ShopPage() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [search, setSearch] = useState(searchParams.get("q") ?? "");
-  const debouncedSearch = useDebouncedValue(search.trim(), 350);
   const reducedMotion = useReducedMotion();
   const { addItem, setOpen: setCartOpen } = useCart();
   const toast = useToast();
-  const [wishlisted, setWishlisted] = useState<Set<string>>(new Set());
+  const { locale } = useLocale();
+  const bn = locale === "bn";
+  const { wishlisted, toggleWishlist } = useStorefrontWishlist();
   const [added, setAdded] = useState<Set<string>>(new Set());
-  const [variantProduct, setVariantProduct] = useState<{ id: string; name: string }>();
+  const [variantProduct, setVariantProduct] = useState<VariantSelection>();
   const filters = useMemo(() => buildFilters(searchParams), [searchParams]);
-
-  useEffect(() => {
-    const current = searchParams.get("q") ?? "";
-    if (current === debouncedSearch) return;
-    const next = new URLSearchParams(searchParams);
-    if (debouncedSearch.length >= 2) next.set("q", debouncedSearch); else next.delete("q");
-    next.delete("page");
-    setSearchParams(next, { replace: true });
-  }, [debouncedSearch, searchParams, setSearchParams]);
 
   const setFilter = (key: keyof DiscoveryFilters, value?: string | number) => {
     const next = new URLSearchParams(searchParams);
@@ -99,7 +96,7 @@ export function ShopPage() {
     if (key !== "page") next.delete("page");
     setSearchParams(next);
   };
-  const reset = () => { setSearch(""); setSearchParams({}); };
+  const reset = () => setSearchParams({});
   const facetsQuery = useQuery({ queryKey: ["catalog", "facets"], queryFn: getDiscoveryFacets, staleTime: 5 * 60_000 });
   const productsQuery = useQuery({ queryKey: ["catalog", "products", filters], queryFn: () => getDiscoveryProducts(filters), placeholderData: keepPreviousData, retry: 1 });
   const activeFilters = [...searchParams.keys()].filter((key) => !["page", "sort"].includes(key)).length;
@@ -114,31 +111,31 @@ export function ShopPage() {
     } catch (error) { toast(getErrorMessage(error), "error"); }
   };
 
-  return <motion.main initial={reducedMotion ? false : "hidden"} animate="visible" variants={motionPresets.page} transition={motionTransition} className="min-h-[70vh]">
-    <VariantPicker product={variantProduct} onClose={() => setVariantProduct(undefined)} />
+  return <motion.div initial={reducedMotion ? false : "hidden"} animate="visible" variants={motionPresets.page} transition={motionTransition} className="min-h-[70vh]">
+    <VariantPicker key={variantProduct?.id ?? "closed"} product={variantProduct} onClose={() => setVariantProduct(undefined)} />
     <section className="border-b border-line bg-surface">
       <div className="page-container py-8 sm:py-12">
-        <Badge tone="primary"><Sparkles className="mr-1 size-3" />Smart discovery</Badge>
-        <div className="mt-4 grid items-end gap-5 lg:grid-cols-[1fr_minmax(22rem,34rem)]"><div><h1 className="type-heading text-foreground sm:text-4xl">Find technology that fits your life.</h1><p className="mt-3 max-w-2xl text-sm leading-6 text-muted sm:text-base">Search across products, brands, categories, SKUs and tags. Every result stays fast, focused and server-powered.</p></div><label className="relative block"><span className="sr-only">Search products</span><Search className="pointer-events-none absolute left-4 top-1/2 size-5 -translate-y-1/2 text-muted" /><input className="theme-control min-h-14 w-full pl-12 pr-4 text-base" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search gadgets, brands or SKU…" autoComplete="off" /></label></div>
+        <h1 className="type-heading text-foreground sm:text-4xl">{bn ? "সব পণ্য" : "Shop all products"}</h1>
+        {filters.q ? <p className="mt-2 break-words text-sm text-muted">{bn ? "যা খুঁজছেন" : "Search results for"}: <strong className="text-foreground">{filters.q}</strong></p> : null}
       </div>
     </section>
 
     <section className="page-container py-7 sm:py-10">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <div><p className="font-semibold text-foreground">{productsQuery.data?.pagination.total ?? 0} products</p><p className="mt-1 text-xs text-muted">Server-filtered and paginated</p></div>
-        <div className="flex items-end gap-2">
+        <p className="font-semibold text-foreground" aria-live="polite">{productsQuery.data ? `${productsQuery.data.pagination.total.toLocaleString(bn ? "bn-BD" : "en-BD")} ${bn ? "টি পণ্য" : "products"}` : null}</p>
+        <div className="grid w-full min-w-0 grid-cols-[auto_minmax(0,1fr)] items-end gap-2 sm:w-auto sm:grid-cols-[auto_11rem] lg:grid-cols-[11rem]">
           <div className="lg:hidden"><Drawer title="Filters" description="Narrow the catalog without losing your place." trigger={<Button variant="outline"><Filter className="size-4" />Filters{activeFilters ? <Badge tone="primary">{activeFilters}</Badge> : null}</Button>}>{(close) => <FilterPanel facets={facetsQuery.data} filters={filters} setFilter={setFilter} reset={reset} onDone={close} />}</Drawer></div>
-          <Select label="Sort by" className="min-w-44" value={filters.sort} onChange={(event) => setFilter("sort", event.target.value)}><option value="relevance">Most relevant</option><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="price_asc">Price: low to high</option><option value="price_desc">Price: high to low</option><option value="rating_desc">Highest rated</option><option value="best_selling">Best selling</option></Select>
+          <div className="min-w-0"><Select label="Sort by" className="min-w-0" value={filters.sort} onChange={(event) => setFilter("sort", event.target.value)}><option value="relevance">Most relevant</option><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="price_asc">Price: low to high</option><option value="price_desc">Price: high to low</option><option value="rating_desc">Highest rated</option><option value="best_selling">Best selling</option></Select></div>
         </div>
       </div>
 
       <div className="grid items-start gap-7 lg:grid-cols-[17.5rem_minmax(0,1fr)]">
-        <aside className="theme-panel sticky top-24 hidden max-h-[calc(100dvh-7rem)] overflow-y-auto p-5 lg:block" aria-label="Product filters"><div className="mb-4 flex items-center gap-2 text-xs font-bold uppercase tracking-[.16em] text-primary"><SlidersHorizontal className="size-4" />Discovery controls</div><FilterPanel facets={facetsQuery.data} filters={filters} setFilter={setFilter} reset={reset} /></aside>
+        <aside className="theme-panel sticky top-28 hidden max-h-[calc(100dvh-8rem)] overflow-y-auto p-5 lg:block" aria-label="Product filters"><FilterPanel facets={facetsQuery.data} filters={filters} setFilter={setFilter} reset={reset} /></aside>
         <div className="min-w-0">
-          {productsQuery.isError ? <ErrorState message={getErrorMessage(productsQuery.error)} onRetry={() => void productsQuery.refetch()} /> : productsQuery.isPending ? <div className="grid grid-cols-1 gap-4 min-[430px]:grid-cols-2 xl:grid-cols-3">{Array.from({ length: 6 }, (_, index) => <div className="theme-panel overflow-hidden" key={index}><Skeleton className="aspect-square rounded-none" /><div className="space-y-3 p-5"><Skeleton className="h-3 w-24" /><Skeleton className="h-5 w-full" /><Skeleton className="h-5 w-32" /></div></div>)}</div> : productsQuery.data.products.length === 0 ? <EmptyState title="No gadgets matched" description="Try a broader search or reset one of your filters." action={<Button onClick={reset}>Reset filters</Button>} /> : <motion.div initial="hidden" animate="visible" variants={motionPresets.fadeIn} className="grid grid-cols-1 gap-4 min-[430px]:grid-cols-2 xl:grid-cols-3">{productsQuery.data.products.map((product) => { const image = product.images[0]; const badge = product.newArrival ? "New" : product.bestseller ? "Best seller" : undefined; return <ProductCard key={product.id} title={product.name} brand={product.brand.name} category={product.subcategory?.name ?? product.category.name} price={(product.salePrice ?? product.basePrice) / 100} {...(product.salePrice !== undefined ? { originalPrice: product.basePrice / 100 } : {})} rating={product.rating} reviewCount={product.reviewCount} stock={product.availableStock} hasVariants={product.hasVariants} {...(image ? { imageUrl: image.url, imageAlt: image.alt, ...(image.width ? { imageWidth: image.width } : {}), ...(image.height ? { imageHeight: image.height } : {}) } : {})} {...(badge ? { badge } : {})} wishlisted={wishlisted.has(product.id)} added={added.has(product.id)} onWishlist={() => setWishlisted((current) => { const next = new Set(current); if (next.has(product.id)) next.delete(product.id); else next.add(product.id); return next; })} onQuickAdd={() => void quickAdd(product)} />; })}</motion.div>}
+          {productsQuery.isError ? <ErrorState message={getErrorMessage(productsQuery.error)} onRetry={() => void productsQuery.refetch()} /> : productsQuery.isPending ? <div className="grid grid-cols-1 gap-4 min-[430px]:grid-cols-2 xl:grid-cols-3">{Array.from({ length: 6 }, (_, index) => <div className="theme-panel overflow-hidden" key={index}><Skeleton className="aspect-square rounded-none" /><div className="space-y-3 p-5"><Skeleton className="h-3 w-24" /><Skeleton className="h-5 w-full" /><Skeleton className="h-5 w-32" /></div></div>)}</div> : productsQuery.data.products.length === 0 ? <EmptyState title="No products matched" description="Try a broader search or reset one of your filters." action={<Button onClick={reset}>Reset filters</Button>} /> : <motion.div initial="hidden" animate="visible" variants={motionPresets.fadeIn} className="grid grid-cols-1 gap-4 min-[430px]:grid-cols-2 xl:grid-cols-3">{productsQuery.data.products.map((product) => { const image = product.images[0]; const badge = product.newArrival ? "New" : product.bestseller ? "Best seller" : undefined; return <ProductCard locale={locale} key={product.id} title={product.name} detailsHref={`/products/${product.slug}`} brand={product.brand.name} category={product.subcategory?.name ?? product.category.name} price={(product.salePrice ?? product.basePrice) / 100} {...(product.salePrice !== undefined ? { originalPrice: product.basePrice / 100 } : {})} rating={product.rating} reviewCount={product.reviewCount} stock={product.availableStock} hasVariants={product.hasVariants} {...(image ? { imageUrl: image.url, imageAlt: image.alt, ...(image.width ? { imageWidth: image.width } : {}), ...(image.height ? { imageHeight: image.height } : {}) } : {})} {...(badge ? { badge } : {})} wishlisted={wishlisted.has(product.id)} added={added.has(product.id)} onWishlist={() => toggleWishlist(product.id)} onQuickAdd={() => void quickAdd(product)} orderLabel={locale === "bn" ? "এখনই অর্ডার করুন" : "Order now"} orderHref={product.hasVariants ? undefined : `/checkout?product=${product.id}`} onOrderNow={product.hasVariants ? () => setVariantProduct({ id: product.id, name: product.name, orderNow: true }) : undefined} />; })}</motion.div>}
           {productsQuery.data && productsQuery.data.pagination.totalPages > 1 ? <div className="mt-8 flex justify-center"><Pagination page={productsQuery.data.pagination.page} pageCount={productsQuery.data.pagination.totalPages} onPageChange={(page) => { setFilter("page", page); window.scrollTo({ top: 0, behavior: reducedMotion ? "auto" : "smooth" }); }} /></div> : null}
         </div>
       </div>
     </section>
-  </motion.main>;
+  </motion.div>;
 }

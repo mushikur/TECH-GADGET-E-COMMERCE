@@ -10,6 +10,8 @@
     "db:indexes": "node dist/scripts/create-indexes.js",
     "db:seed-demo": "node dist/scripts/seed-demo-products.js",
     "db:seed-admin": "node dist/scripts/seed-admin.js",
+    "db:promote-brand-media": "node dist/scripts/promote-brand-media.js",
+    "db:verify-deployment": "node dist/scripts/verify-deployment.js",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
     "test": "vitest run"
   },

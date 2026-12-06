@@ -139,10 +139,41 @@ integration("persistent admin platform", () => {
   });
 
   it("persists theme and site settings through the centralized configuration model", async () => {
-    const updated = await request(app).patch("/api/v1/admin/platform/settings").set("Authorization", `Bearer ${token}`).send({ siteName: "Premium Tech", defaultLocale: "bn" }).expect(200);
-    expect(updated.body.data).toMatchObject({ siteName: "Premium Tech", defaultLocale: "bn" });
+    const route = "/api/v1/admin/platform/settings";
+    await request(app).patch(route).send({ siteName: "Unauthorized rename" }).expect(401);
+    const updated = await request(app).patch(route).set("Authorization", `Bearer ${token}`).send({ siteName: "Premium Tech", supportEmail: null, defaultLocale: "bn" }).expect(200);
+    expect(updated.body.data).toMatchObject({ siteName: "Premium Tech", supportEmail: null, defaultLocale: "bn" });
+    const config = await request(app).get("/api/v1/storefront/config").expect(200);
+    expect(config.body.data.brand.name).toBe("Premium Tech");
+    const invoice = await request(app).get(`/api/v1/admin/platform/orders/${cancellationOrderNumber}`).set("Authorization", `Bearer ${token}`).expect(200);
+    expect(invoice.body.data.brand.name).toBe("Premium Tech");
     const themed = await request(app).patch("/api/v1/admin/platform/theme").set("Authorization", `Bearer ${token}`).send({ mode: "light", buttonStyle: "pill", radiusPx: 20, light: { primary: "#bd4d28" } }).expect(200);
     expect(themed.body.data.theme).toMatchObject({ mode: "light", buttonStyle: "pill", radiusPx: 20 });
+  });
+
+  it("publishes only valid, owner-configured footer contact details and supports clearing them", async () => {
+    const route = "/api/v1/admin/platform/settings";
+    const authorization = { Authorization: `Bearer ${token}` };
+    await request(app).patch(route).send({ contactPhone: "01700000000" }).expect(401);
+    await request(app).patch(route).set(authorization).send({ whatsappPhone: "https://example.test" }).expect(422);
+    for (const facebook of ["javascript:alert(1)", "http://facebook.com/demo", "https://facebook.com.example.test/page", "https://evil.test@facebook.com/page"]) {
+      await request(app).patch(route).set(authorization).send({ footer: { socialLinks: { facebook } } }).expect(422);
+    }
+    const updated = await request(app).patch(route).set(authorization).send({ contactPhone: "০১৭০০০০০০০০", whatsappPhone: "+880 (18) 0000-0000" }).expect(200);
+    expect(updated.body.data).toMatchObject({ contactPhone: "+8801700000000", whatsappPhone: "+8801800000000" });
+    const published = await request(app).get("/api/v1/storefront/config").expect(200);
+    expect(published.body.data.contact).toEqual({ phone: "+8801700000000", whatsappPhone: "+8801800000000" });
+    await request(app).patch(route).set(authorization).send({
+      supportEmail: "private@example.test",
+      footer: { email: "shop@example.test", address: "Mirpur, Dhaka", details: "প্রতিদিন সকাল ১০টা থেকে খোলা।", socialLinks: { facebook: "https://www.facebook.com/example", instagram: "https://www.instagram.com/example/" } },
+    }).expect(200);
+    await request(app).patch(route).set(authorization).send({ footer: { socialLinks: { facebook: null } } }).expect(200);
+    const footer = await request(app).get("/api/v1/storefront/config").expect(200);
+    expect(footer.body.data.footer).toEqual({ email: "shop@example.test", address: "Mirpur, Dhaka", details: "প্রতিদিন সকাল ১০টা থেকে খোলা।", socialLinks: { instagram: "https://www.instagram.com/example/" } });
+    expect(JSON.stringify(footer.body.data)).not.toContain("private@example.test");
+    await request(app).patch(route).set(authorization).send({ contactPhone: null, whatsappPhone: null }).expect(200);
+    const cleared = await request(app).get("/api/v1/storefront/config").expect(200);
+    expect(cleared.body.data.contact).toEqual({ phone: null, whatsappPhone: null });
   });
 
   it("publishes only safe rebrandable storefront configuration with bilingual CMS content", async () => {
@@ -159,7 +190,7 @@ integration("persistent admin platform", () => {
     }).expect(201);
 
     const storefront = await request(app).get("/api/v1/storefront/config").expect(200);
-    expect(storefront.headers["cache-control"]).toContain("stale-while-revalidate");
+    expect(storefront.headers["cache-control"]).toBe("public, no-cache");
     expect(storefront.body.data.brand).toMatchObject({ name: `Rebrand ${suffix}`, defaultLocale: "bn", logo: { url: "https://example.test/logo.webp" } });
     expect(storefront.body.data.theme).toMatchObject({ mode: "system", fontKey: "bangla-friendly", dark: { background: "#121212" } });
     expect(storefront.body.data.homepage.sections).toEqual(expect.arrayContaining([expect.objectContaining({ id: created.body.data.id, key: `hero-${suffix}`, type: "hero", enabled: false, ctaHref: "/shop", content: { en: expect.objectContaining({ title: "Designed for what is next" }), bn: expect.objectContaining({ title: "আগামীর জন্য তৈরি" }) } })]));
@@ -175,6 +206,9 @@ integration("persistent admin platform", () => {
     expect(uploaded.body.data).toMatchObject({ kind: "image", purpose: "brand-logo", status: "ready", storageProvider: "test", version: 1 });
     expect(uploaded.body.data.variants).toEqual(expect.arrayContaining([expect.objectContaining({ key: "thumbnail-webp", format: "webp" }), expect.objectContaining({ key: "thumbnail-avif", format: "avif" })]));
     const assetId = uploaded.body.data.id as string;
+    await request(app).patch("/api/v1/admin/platform/settings").set("Authorization", `Bearer ${token}`).send({ logo: assetId }).expect(200);
+    const config = await request(app).get("/api/v1/storefront/config").expect(200);
+    expect(config.body.data.brand.logo).toMatchObject({ id: assetId, url: uploaded.body.data.publicUrl, alt: "Phase 17 brand mark" });
 
     await request(app).post(`/api/v1/admin/platform/media/${assetId}/assign`).set("Authorization", `Bearer ${token}`).send({ targetType: "brand-logo", targetId: brandId }).expect(200);
     expect(String((await Brand.findById(brandId).lean())?.logo)).toBe(assetId);
@@ -185,6 +219,11 @@ integration("persistent admin platform", () => {
     expect(replaced.body.data).toMatchObject({ id: assetId, version: 2, alt: "Updated Phase 17 brand mark", status: "ready" });
     expect(replaced.body.data.previousVersions).toHaveLength(1);
     expect(String((await Brand.findById(brandId).lean())?.logo)).toBe(assetId);
+
+    await request(app).patch("/api/v1/admin/platform/settings").set("Authorization", `Bearer ${token}`).send({ logo: null }).expect(200);
+    const textLogoConfig = await request(app).get("/api/v1/storefront/config").expect(200);
+    expect(textLogoConfig.body.data.brand).toMatchObject({ name: config.body.data.brand.name, logo: null });
+    expect(await MediaAsset.exists({ _id: assetId })).not.toBeNull();
 
     const unused = await request(app).post("/api/v1/admin/platform/media/upload").set("Authorization", `Bearer ${token}`).field("purpose", "general").attach("file", firstImage, { filename: "unused.jpg", contentType: "image/jpeg" }).expect(201);
     await request(app).delete(`/api/v1/admin/platform/media/${unused.body.data.id}`).set("Authorization", `Bearer ${token}`).expect(200);

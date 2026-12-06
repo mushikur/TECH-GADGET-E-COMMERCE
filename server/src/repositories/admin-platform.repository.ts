@@ -1,3 +1,5 @@
+import { DEFAULT_STORE_NAME } from "@tech-commerce/shared";
+
 import {
   Brand, Category, CmsBlock, Coupon, MediaAsset, Notification, Order, Payment, Product, ProductVariant, ReturnRequest, Review, SiteSettings, User,
 } from "../models/index.js";
@@ -144,7 +146,7 @@ export async function assignMedia(id: string, alt: string | undefined, input: Me
     const target = await CmsBlock.findByIdAndUpdate(input.targetId, { $set: { media: id } }, { returnDocument: "after" });
     return target ? { targetType: input.targetType, targetId: String(target._id) } : null;
   }
-  const settings = await SiteSettings.findOneAndUpdate({ key: "main" }, { $set: { [input.targetType === "site-logo" ? "logo" : "favicon"]: id }, $setOnInsert: { siteName: "Tech Gadget" } }, { returnDocument: "after", upsert: true });
+  const settings = await SiteSettings.findOneAndUpdate({ key: "main" }, { $set: { [input.targetType === "site-logo" ? "logo" : "favicon"]: id }, $setOnInsert: { siteName: DEFAULT_STORE_NAME } }, { returnDocument: "after", upsert: true });
   return { targetType: input.targetType, targetId: String(settings._id) };
 }
 

@@ -1,11 +1,11 @@
-import { useMemo, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowRight, BadgeCheck, ShieldCheck } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { ArrowRight } from "lucide-react";
 import { motion, useReducedMotion } from "framer-motion";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
+import { useQuery } from "@tanstack/react-query";
 
-import { BrandStrip, CategoryGrid, DealSpotlight, Newsletter, ProductRail, RevealSection, SectionHeading, Testimonials, TrustStrip, WhyChooseUs, type StorefrontCopy, type StorefrontNavItem } from "@/components/storefront/home-sections";
-import { VariantPicker } from "@/components/cart/variant-picker";
-import { Badge } from "@/components/ui/badge";
+import { BrandStrip, CategoryGrid, DealSpotlight, ProductRail, RevealSection, SectionHeading, Testimonials, WhyChooseUs } from "@/components/storefront/home-sections";
+import { VariantPicker, type VariantSelection } from "@/components/cart/variant-picker";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { useToast } from "@/components/ui/toast";
@@ -13,8 +13,10 @@ import { useLocale } from "@/contexts/locale-context";
 import { useWebsiteCustomization } from "@/contexts/website-customization-context";
 import { useCart } from "@/hooks/use-cart";
 import { useStorefrontProducts } from "@/hooks/use-storefront-products";
+import { useStorefrontWishlist } from "@/hooks/use-storefront-wishlist";
 import { homeContent, type HomeInfoItem } from "@/i18n/home-content";
 import { motionPresets, motionTransition } from "@/motion/presets";
+import { getDiscoveryFacets } from "@/services/discovery-service";
 import type { StorefrontProduct } from "@/services/storefront-service";
 import type { WebsiteSection } from "@/services/website-customization-service";
 import { getErrorMessage } from "@/utils/get-error-message";
@@ -22,10 +24,6 @@ import { getErrorMessage } from "@/utils/get-error-message";
 function prefer(products: StorefrontProduct[], predicate: (product: StorefrontProduct) => boolean) {
   const matches = products.filter(predicate);
   return matches.length ? matches : products;
-}
-
-function uniqueNavigationItems(items: StorefrontNavItem[]) {
-  return [...new Map(items.map((item) => [item.id ?? item.name.toLocaleLowerCase(), item])).values()];
 }
 
 function itemsFor(section: WebsiteSection | undefined, locale: "en" | "bn", fallback: readonly HomeInfoItem[]): HomeInfoItem[] {
@@ -47,12 +45,17 @@ export function HomePage() {
   const { homepage } = useWebsiteCustomization();
   const text = homeContent[locale];
   const productQuery = useStorefrontProducts();
+  const facets = useQuery({ queryKey: ["catalog", "facets"], queryFn: getDiscoveryFacets, staleTime: 5 * 60_000 });
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (hash === "#categories" && facets.isSuccess) document.getElementById("categories")?.scrollIntoView();
+  }, [hash, facets.isSuccess]);
   const toast = useToast();
   const reducedMotion = useReducedMotion();
   const { addItem, setOpen: setCartOpen } = useCart();
-  const [wishlisted, setWishlisted] = useState(() => new Set<string>());
+  const { wishlisted, toggleWishlist } = useStorefrontWishlist();
   const [added, setAdded] = useState(() => new Set<string>());
-  const [variantProduct, setVariantProduct] = useState<{ id: string; name: string }>();
+  const [variantProduct, setVariantProduct] = useState<VariantSelection>();
   const products = useMemo(() => productQuery.data?.products ?? [], [productQuery.data?.products]);
   const sections = useMemo(() => new Map(homepage.sections.map((section) => [section.key, section])), [homepage.sections]);
 
@@ -64,11 +67,6 @@ export function HomePage() {
     accessories: prefer(products, (product) => /access|audio|charg|power|keyboard/i.test(`${product.category.name} ${product.name}`)),
   }), [products]);
 
-  const toggleWishlist = (product: StorefrontProduct) => {
-    const removing = wishlisted.has(product.id);
-    setWishlisted((current) => { const next = new Set(current); next.delete(product.id); if (!removing) next.add(product.id); return next; });
-    toast(removing ? text.common.wishlistRemoved : text.common.wishlistAdded, "success");
-  };
   const quickAdd = async (product: StorefrontProduct) => {
     if (product.hasVariants) { setVariantProduct({ id: product.id, name: product.name }); return; }
     try {
@@ -84,12 +82,14 @@ export function HomePage() {
     onRetry: () => void productQuery.refetch(),
     wishlisted,
     added,
-    onWishlist: toggleWishlist,
+    onWishlist: (product: StorefrontProduct) => toggleWishlist(product.id),
     onQuickAdd: quickAdd,
-    copy: text.common as StorefrontCopy,
+    onOrderNow: (product: StorefrontProduct) => setVariantProduct({ id: product.id, name: product.name, orderNow: true }),
+    orderLabel: locale === "bn" ? "এখনই অর্ডার করুন" : "Order now",
+    copy: text.common,
   };
-  const categories = uniqueNavigationItems([...products.map((product) => ({ id: product.category.id, name: product.category.name })), ...text.defaults.map((name) => ({ name }))]).slice(0, 6);
-  const brands = uniqueNavigationItems([...products.map((product) => ({ id: product.brand.id, name: product.brand.name })), ...["Apple", "Samsung", "Sony", "Anker", "Logitech"].map((name) => ({ name }))]).slice(0, 6);
+  const categories = facets.data?.categories ?? [];
+  const brands = (facets.data?.brands ?? []).filter((brand) => brand.productCount > 0).slice(0, 6);
   const content = (key: string, fallback: readonly string[]) => {
     const managed = sections.get(key)?.content?.[locale];
     return { eyebrow: managed?.eyebrow ?? fallback[0] ?? "", title: managed?.title ?? fallback[1] ?? "", description: managed?.description ?? fallback[2] ?? "", ctaLabel: managed?.ctaLabel };
@@ -109,38 +109,39 @@ export function HomePage() {
   const add = (key: string, fallbackOrder: number, node: ReactNode) => { if (visible(key)) entries.push({ key, order: order(key, fallbackOrder), node }); };
 
   const hero = sections.get("hero"); const heroCopy = hero?.content?.[locale]; const heroImage = hero?.media;
-  add("hero", 0, <section className="page-container pb-12 pt-5 sm:pb-16 sm:pt-8 lg:pb-24 lg:pt-10"><div className="hero-stage relative min-h-[42rem] overflow-hidden rounded-[calc(var(--tc-radius)*1.8)] border border-line bg-surface shadow-soft sm:min-h-[45rem] lg:min-h-[41rem]">
-    <img src={heroImage?.url ?? "/images/storefront/hero-tech-collection.jpg"} alt={heroImage?.alt || "Premium technology collection"} width={heroImage?.width ?? 1680} height={heroImage?.height ?? 945} fetchPriority="high" decoding="async" className="absolute inset-0 size-full object-cover object-[63%_center] sm:object-center" />
-    <div className="hero-image-overlay absolute inset-0" aria-hidden="true" /><div className="hero-orbit hero-orbit-one" aria-hidden="true" /><div className="hero-orbit hero-orbit-two" aria-hidden="true" />
-    <motion.div initial={reducedMotion ? false : "hidden"} animate="visible" variants={motionPresets.fadeUp} transition={motionTransition} className="relative z-10 flex min-h-[42rem] max-w-3xl flex-col justify-end p-6 sm:min-h-[45rem] sm:p-10 lg:min-h-[41rem] lg:justify-center lg:p-14">
-      <Badge tone="primary" className="w-fit border border-primary/15 bg-surface/80 px-3 py-1.5 backdrop-blur"><BadgeCheck className="mr-1.5 size-3.5" />{heroCopy?.eyebrow ?? text.heroEyebrow}</Badge>
-      <h1 className="type-hero mt-6 max-w-3xl text-foreground">{heroCopy?.title ?? text.heroTitle}{heroCopy ? null : <><br /><span className="text-primary">{text.heroAccent}</span></>}</h1>
-      <p className="mt-5 max-w-xl text-base leading-7 text-muted sm:text-lg sm:leading-8">{heroCopy?.description ?? text.heroBody}</p>
-      <div className="mt-7 flex flex-col gap-3 sm:flex-row"><SafeAction href={hero?.ctaHref ?? "/shop"}>{heroCopy?.ctaLabel ?? text.shop}<ArrowRight className="size-4" /></SafeAction><Button asChild variant="outline" size="lg"><a href="#deals">{text.deals}<ArrowDown className="size-4" /></a></Button></div>
-      <p className="mt-6 flex max-w-xl items-center gap-2 text-xs font-semibold uppercase tracking-[.12em] text-muted"><ShieldCheck className="size-4 shrink-0 text-primary" />{text.heroNote}</p>
-      <div className="mt-7 grid max-w-xl grid-cols-3 gap-px overflow-hidden rounded-card border border-line bg-line/80 shadow-soft">{text.heroSignals.map(([value, label]) => <div key={label} className="bg-surface/82 px-3 py-3 backdrop-blur sm:px-4"><strong className="block text-xs text-foreground sm:text-sm">{value}</strong><span className="mt-1 block text-[10px] uppercase tracking-[.12em] text-muted">{label}</span></div>)}</div>
-    </motion.div>
-  </div></section>);
+  add("hero", 0, <section className="page-container pt-4 sm:pt-8">
+    <div className="market-hero grid overflow-hidden rounded-[calc(var(--tc-radius)*1.6)] lg:grid-cols-[.83fr_1.17fr]">
+      <motion.div initial={reducedMotion ? false : "hidden"} animate="visible" variants={motionPresets.fadeUp} transition={motionTransition} className="flex min-w-0 flex-col justify-center p-6 sm:p-10 lg:p-12">
+        <p className="market-hero-kicker text-xs font-semibold uppercase tracking-[.2em]">{heroCopy?.eyebrow ?? text.heroEyebrow}</p>
+        <h1 className="type-hero mt-4">{heroCopy?.title ?? text.heroTitle}{heroCopy ? null : <> <span>{text.heroAccent}</span></>}</h1>
+        <p className="market-hero-copy mt-4 max-w-md text-base leading-7">{heroCopy?.description ?? text.heroBody}</p>
+        <div className="mt-7 flex flex-wrap items-center gap-4"><SafeAction href={hero?.ctaHref ?? "/shop"}>{heroCopy?.ctaLabel ?? text.shop}</SafeAction><a className="min-h-11 content-center text-sm font-semibold underline underline-offset-4" href="#categories">{text.categories[1]}</a></div>
+      </motion.div>
+      <div className="relative aspect-[16/9] overflow-hidden lg:aspect-auto">
+        <img src={heroImage?.url ?? "/images/storefront/hero-ice-blue.webp"} alt={heroImage?.alt || "Luggage, knitwear, a makeup organizer, fitness gear and home and car accessories"} width={heroImage?.width ?? 1600} height={heroImage?.height ?? 900} fetchPriority="high" decoding="async" className="absolute inset-0 size-full object-cover object-center" />
+      </div>
+    </div>
+  </section>);
 
   const featured = content("featured", text.featured); add("featured", 10, <ProductRail id="featured" eyebrow={featured.eyebrow} title={featured.title} body={featured.description} products={collectionFor("featured", collections.featured)} viewAllHref={sections.get("featured")?.ctaHref ?? "/shop"} {...railProps} />);
   const arrivals = content("new-arrivals", text.arrivals); add("new-arrivals", 20, <div className="section-wash"><ProductRail id="new-arrivals" eyebrow={arrivals.eyebrow} title={arrivals.title} body={arrivals.description} products={collectionFor("new-arrivals", collections.arrivals)} viewAllHref={sections.get("new-arrivals")?.ctaHref ?? "/shop?sort=newest"} {...railProps} /></div>);
   const best = content("best-sellers", text.best); add("best-sellers", 30, <ProductRail id="best-sellers" eyebrow={best.eyebrow} title={best.title} body={best.description} products={collectionFor("best-sellers", collections.best)} viewAllHref={sections.get("best-sellers")?.ctaHref ?? "/shop?sort=best_selling"} {...railProps} />);
   const trending = content("trending", text.trending); add("trending", 40, <div className="section-wash"><ProductRail id="trending" eyebrow={trending.eyebrow} title={trending.title} body={trending.description} products={collectionFor("trending", collections.trending)} viewAllHref={sections.get("trending")?.ctaHref ?? "/shop?sort=rating_desc"} {...railProps} /></div>);
   const flash = content("flash-deals", text.flash); add("flash-deals", 50, <ProductRail id="flash-deals" eyebrow={flash.eyebrow} title={flash.title} body={flash.description} products={collectionFor("flash-deals", collections.flash)} viewAllHref={sections.get("flash-deals")?.ctaHref ?? "/shop?minDiscountPercent=1"} {...railProps} />);
-  const categoriesCopy = content("categories", text.categories); add("categories", 60, <CategoryGrid eyebrow={categoriesCopy.eyebrow} title={categoriesCopy.title} categories={categories} />);
+  const categoriesCopy = content("categories", text.categories); add("categories", 5, <CategoryGrid eyebrow={categoriesCopy.eyebrow} title={categoriesCopy.title} categories={categories} />);
+  const catalogCopy = content("all-products", ["", locale === "bn" ? "সব পণ্য" : "All products"]);
+  add("all-products", 7, <ProductRail id="all-products" catalogGrid eyebrow={catalogCopy.eyebrow} title={catalogCopy.title} body={catalogCopy.description} products={collectionFor("all-products", products)} viewAllHref={sections.get("all-products")?.ctaHref ?? "/shop"} {...railProps} />);
   const brandsCopy = content("brands", text.brands); add("brands", 70, <BrandStrip eyebrow={brandsCopy.eyebrow} title={brandsCopy.title} brands={brands} />);
   const deal = content("promotion", text.deal); add("promotion", 80, <DealSpotlight {...(collections.flash[0] ? { product: collections.flash[0] } : {})} eyebrow={deal.eyebrow} title={deal.title} body={deal.description} action={deal.ctaLabel ?? text.deal[3]} />);
   const accessories = content("accessories", text.accessories); add("accessories", 90, <div className="section-wash"><ProductRail id="accessories" eyebrow={accessories.eyebrow} title={accessories.title} body={accessories.description} products={collectionFor("accessories", collections.accessories)} viewAllHref={sections.get("accessories")?.ctaHref ?? "/shop?q=accessories"} {...railProps} /></div>);
   const why = content("why", text.why); add("why", 100, <WhyChooseUs eyebrow={why.eyebrow} title={why.title} items={itemsFor(sections.get("why"), locale, text.benefits)} />);
-  const testimonials = content("testimonials", text.testimonials); add("testimonials", 110, <Testimonials eyebrow={testimonials.eyebrow} title={testimonials.title} items={itemsFor(sections.get("testimonials"), locale, text.testimonialsItems)} />);
-  add("trust", 120, <TrustStrip items={itemsFor(sections.get("trust"), locale, text.trustItems)} />);
-  const newsletter = content("newsletter", text.newsletter); add("newsletter", 130, <Newsletter eyebrow={newsletter.eyebrow} title={newsletter.title} body={newsletter.description} placeholder={text.newsletter[3]} action={newsletter.ctaLabel ?? text.newsletter[4]} onSubscribe={() => toast(text.subscribed, "success")} />);
-
-  for (const managed of homepage.sections.filter((section) => !entries.some((entry) => entry.key === section.key) && section.enabled)) {
+  const testimonials = content("testimonials", text.testimonials);
+  if (sections.get("testimonials")?.items.length) add("testimonials", 110, <Testimonials eyebrow={testimonials.eyebrow} title={testimonials.title} items={itemsFor(sections.get("testimonials"), locale, [])} />);
+  for (const managed of homepage.sections.filter((section) => section.key !== "trust" && section.type !== "newsletter" && !entries.some((entry) => entry.key === section.key) && section.enabled)) {
     const localized = managed.content[locale];
     if (managed.type === "product-section") entries.push({ key: managed.key, order: managed.sortOrder, node: <ProductRail id={managed.key} eyebrow={localized.eyebrow ?? ""} title={localized.title} {...(localized.description ? { body: localized.description } : {})} products={collectionFor(managed.key, products)} viewAllHref={managed.ctaHref ?? "/shop"} {...railProps} /> });
     else entries.push({ key: managed.key, order: managed.sortOrder, node: <RevealSection id={managed.key} className="page-container py-12 sm:py-16"><Card className="relative overflow-hidden p-6 sm:p-10">{managed.media ? <img src={managed.media.url} alt={managed.media.alt} loading="lazy" className="absolute inset-0 size-full object-cover opacity-15" /> : null}<div className="relative max-w-2xl"><SectionHeading eyebrow={localized.eyebrow ?? ""} title={localized.title} {...(localized.description ? { body: localized.description } : {})} />{managed.ctaHref && localized.ctaLabel ? <SafeAction href={managed.ctaHref}>{localized.ctaLabel}<ArrowRight className="size-4" /></SafeAction> : null}</div></Card></RevealSection> });
   }
 
-  return <div className="overflow-hidden"><VariantPicker product={variantProduct} onClose={() => setVariantProduct(undefined)} />{entries.sort((a, b) => a.order - b.order).map((entry) => <div key={entry.key}>{entry.node}</div>)}</div>;
+  return <div className="overflow-hidden"><VariantPicker key={variantProduct?.id ?? "closed"} product={variantProduct} onClose={() => setVariantProduct(undefined)} />{entries.sort((a, b) => a.order - b.order).map((entry) => <div key={entry.key}>{entry.node}</div>)}</div>;
 }

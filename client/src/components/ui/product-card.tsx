@@ -1,5 +1,7 @@
 import { Check, Heart, Headphones, Plus, Sparkles } from "lucide-react";
 import { motion, useReducedMotion } from "framer-motion";
+import { Link } from "react-router";
+import type { Locale } from "@/i18n/messages";
 
 import { Badge, DiscountBadge } from "./badge";
 import { Button } from "./button";
@@ -12,6 +14,9 @@ import { motionPresets, motionTransition } from "@/motion/presets";
 
 export interface ProductCardProps {
   title: string;
+  compact?: boolean;
+  locale?: Locale;
+  detailsHref?: string;
   category: string;
   brand?: string;
   price: number;
@@ -29,22 +34,28 @@ export interface ProductCardProps {
   hasVariants?: boolean;
   onWishlist?: () => void;
   onQuickAdd?: () => void;
+  orderHref?: string | undefined;
+  onOrderNow?: (() => void) | undefined;
+  orderLabel?: string | undefined;
 }
 
 export function ProductCard({
-  title, category, brand, price, originalPrice, rating, reviewCount, imageUrl, imageAlt,
+  title, compact = false, locale = "en", detailsHref, category, brand, price, originalPrice, rating, reviewCount, imageUrl, imageAlt,
   imageWidth, imageHeight, badge, stock, wishlisted, added, hasVariants, onWishlist, onQuickAdd,
+  orderHref, onOrderNow, orderLabel = "Order now",
 }: ProductCardProps) {
   const reducedMotion = useReducedMotion();
   const discount = originalPrice && originalPrice > price ? (1 - price / originalPrice) * 100 : 0;
   const soldOut = stock !== undefined && stock <= 0;
+  const bn = locale === "bn";
+  const actionClass = cn("relative z-10", compact && "max-sm:px-1.5 max-sm:text-xs");
 
   return (
     <motion.article initial="rest" whileHover={reducedMotion ? "rest" : "hover"} variants={motionPresets.hoverLift} transition={motionTransition} className="h-full">
-      <Card className="group flex h-full flex-col transition-shadow duration-(--tc-duration-normal) hover:shadow-lift">
+      <Card className="group relative isolate flex h-full flex-col transition-shadow duration-(--tc-duration-normal) hover:shadow-lift">
         <div className="product-media relative aspect-[1.04/1] overflow-hidden bg-background subtle-grid">
           <div className="warm-glow absolute inset-0" aria-hidden="true" />
-          <motion.div className="absolute inset-5 sm:inset-6" variants={motionPresets.imageZoom} transition={motionTransition}>
+          <motion.div className={cn("absolute", compact ? "inset-1.5 sm:inset-2" : "inset-5 sm:inset-6")} variants={motionPresets.imageZoom} transition={motionTransition}>
             {imageUrl ? (
               <img className="size-full rounded-[calc(var(--tc-radius)*1.2)] object-cover shadow-soft" src={imageUrl} alt={imageAlt ?? title} loading="lazy" decoding="async" sizes="(min-width: 1280px) 18rem, (min-width: 1024px) 22vw, (min-width: 640px) 46vw, 82vw" draggable="false" {...(imageWidth ? { width: imageWidth } : {})} {...(imageHeight ? { height: imageHeight } : {})} />
             ) : (
@@ -55,28 +66,30 @@ export function ProductCard({
             {badge ? <Badge tone="primary"><Sparkles className="mr-1 size-3" aria-hidden="true" />{badge}</Badge> : null}
             {discount ? <DiscountBadge percent={discount} /> : null}
           </div>
-          {onWishlist ? (
-            <motion.div {...(reducedMotion ? {} : { whileTap: { scale: 0.86 } })} className="absolute right-3 top-3 sm:right-4 sm:top-4">
-              <IconButton label={wishlisted ? `Remove ${title} from wishlist` : `Add ${title} to wishlist`} aria-pressed={wishlisted} onClick={onWishlist} className={cn("bg-surface/90 shadow-soft backdrop-blur", wishlisted && "text-primary")}>
-                <Heart className={cn("size-4.5", wishlisted && "fill-current")} aria-hidden="true" />
-              </IconButton>
-            </motion.div>
-          ) : null}
         </div>
+        {onWishlist ? (
+          <motion.div {...(reducedMotion ? {} : { whileTap: { scale: 0.86 } })} className="absolute right-3 top-3 z-10 sm:right-4 sm:top-4">
+            <IconButton label={wishlisted ? `Remove ${title} from wishlist` : `Add ${title} to wishlist`} aria-pressed={wishlisted} onClick={onWishlist} className={cn("bg-surface/90 shadow-soft backdrop-blur", wishlisted && "text-primary")}>
+              <Heart className={cn("size-4.5", wishlisted && "fill-current")} aria-hidden="true" />
+            </IconButton>
+          </motion.div>
+        ) : null}
 
-        <div className="flex flex-1 flex-col p-4 sm:p-5">
+        <div className={cn("flex min-w-0 flex-1 flex-col", compact ? "p-2.5 sm:p-4" : "p-4 sm:p-5")}>
           <p className="text-[11px] font-bold uppercase tracking-[.15em] text-muted">{brand ? `${brand} · ${category}` : category}</p>
-          <h3 className="type-product mt-1.5 line-clamp-2 text-foreground">{title}</h3>
-          <div className="mt-2 min-h-6">{rating !== undefined && rating > 0 ? <Rating value={rating} {...(reviewCount === undefined ? {} : { count: reviewCount })} /> : <span className="text-xs text-muted">New to the collection</span>}</div>
+          <h3 className={cn("type-product mt-1.5 line-clamp-2 wrap-anywhere text-foreground", compact && "max-sm:text-sm")}>{detailsHref ? <Link className="storefront-card-link group-hover:underline" to={detailsHref}>{title}</Link> : title}</h3>
+          <div className="mt-2 min-h-6">{rating !== undefined && rating > 0 ? <Rating value={rating} {...(reviewCount === undefined ? {} : { count: reviewCount })} /> : <span className="text-xs text-muted">{bn ? "নতুন সংযোজন" : "New to the collection"}</span>}</div>
           <div className="mt-3 flex flex-wrap items-end justify-between gap-2">
-            <PriceDisplay amount={price} {...(originalPrice === undefined ? {} : { originalAmount: originalPrice })} />
-            {stock === undefined ? null : <span className={cn("text-xs font-semibold", soldOut ? "text-error" : stock < 6 ? "text-warning" : "text-success")}>{soldOut ? "Sold out" : stock < 6 ? `Only ${stock} left` : "In stock"}</span>}
+            <PriceDisplay amount={price} locale={bn ? "bn-BD" : "en-BD"} {...(originalPrice === undefined ? {} : { originalAmount: originalPrice })} />
+            {stock === undefined ? null : <span className={cn("text-xs font-semibold", soldOut ? "text-error" : stock < 6 ? "text-warning" : "text-success")}>{soldOut ? (bn ? "স্টক শেষ" : "Sold out") : stock < 6 ? (bn ? `আর ${stock.toLocaleString("bn-BD")}টি আছে` : `Only ${stock} left`) : (bn ? "স্টকে আছে" : "In stock")}</span>}
           </div>
-          {onQuickAdd ? (
-            <Button variant={added ? "secondary" : "outline"} className="mt-4 w-full" disabled={soldOut} onClick={onQuickAdd} aria-label={`${added ? "Added" : "Quick add"} ${title}`} aria-live="polite">
-              {added ? <Check className="size-4" aria-hidden="true" /> : <Plus className="size-4" aria-hidden="true" />}{soldOut ? "Notify me" : added ? "Added" : hasVariants ? "Choose options" : "Quick add"}
-            </Button>
-          ) : null}
+          {onQuickAdd || orderHref || onOrderNow ? <div className="mt-auto grid gap-2 pt-4">
+            {!soldOut && orderHref ? <Button asChild className={actionClass}><Link to={orderHref} aria-label={`${orderLabel} — ${title}`}>{orderLabel}</Link></Button> : null}
+            {!soldOut && onOrderNow ? <Button className={actionClass} onClick={onOrderNow} aria-label={`${orderLabel} — ${title}`}>{orderLabel}</Button> : null}
+            {onQuickAdd ? <Button className={actionClass} variant={added ? "secondary" : "outline"} disabled={soldOut} onClick={onQuickAdd} aria-label={bn ? undefined : `${added ? "Added" : "Quick add"} ${title}`} aria-live="polite">
+              {added ? <Check className="size-4" aria-hidden="true" /> : <Plus className="size-4" aria-hidden="true" />}{soldOut ? (bn ? "স্টক শেষ" : "Sold out") : added ? (bn ? "যোগ হয়েছে" : "Added") : hasVariants ? (bn ? "অপশন বাছুন" : "Choose options") : (bn ? "কার্টে যোগ করুন" : "Add to cart")}
+            </Button> : null}
+          </div> : null}
         </div>
       </Card>
     </motion.article>

@@ -1,8 +1,9 @@
+import { normalizePublicPhone, type CheckoutDeliveryArea } from "@tech-commerce/shared";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, LoaderCircle, LockKeyhole, PackageCheck, ShieldCheck } from "lucide-react";
-import { useMemo, useState } from "react";
+import { ArrowLeft, LoaderCircle, LockKeyhole, Minus, Package, PackageCheck, Plus, Trash2 } from "lucide-react";
+import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
-import { Link, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 
 import { EmptyState } from "@/components/states/empty-state";
 import { ErrorState } from "@/components/states/error-state";
@@ -10,66 +11,167 @@ import { LoadingState } from "@/components/states/loading-state";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input, Radio, Textarea } from "@/components/ui/form-controls";
-import { LocationSearch } from "@/components/checkout/location-search";
 import { useToast } from "@/components/ui/toast";
+import { useLocale } from "@/contexts/locale-context";
 import { useAuth } from "@/hooks/use-auth";
 import { useCart } from "@/hooks/use-cart";
-import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { formatMoney } from "@/lib/money";
-import { cartService, type CheckoutAddress, type PaymentMethodCode } from "@/services/cart-service";
-import type { DeliveryLocationRecord } from "@/services/delivery-service";
+import { cartService, type CheckoutAddress, type PaymentMethodCode, type QuickOrderItem } from "@/services/cart-service";
 import { getErrorMessage } from "@/utils/get-error-message";
 
-interface CheckoutFields extends Omit<CheckoutAddress, "locationId"> { customerNote: string }
+interface CheckoutFields { name: string; phone: string; email: string; address: string; customerNote: string }
 
 export function CheckoutPage() {
-  const { cart, loading, refresh } = useCart();
+  const { search } = useLocation();
+  return <CheckoutForm key={search} />;
+}
+
+const objectId = /^[a-f0-9]{24}$/i;
+
+function CheckoutForm() {
+  const { locale } = useLocale();
+  const bn = locale === "bn";
+  const t = (en: string, bangla: string) => bn ? bangla : en;
+  const numberLocale = bn ? "bn-BD" : "en-BD";
+  const money = (amount: number) => formatMoney(amount, numberLocale);
+  const { cart, loading, refresh, updateItem, removeItem } = useCart();
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
+  const [params] = useSearchParams();
+  const productId = params.get("product");
+  const variantId = params.get("variant");
+  const [quantity, setQuantity] = useState(() => Number(params.get("quantity") ?? 1));
+  const [cartUpdating, setCartUpdating] = useState(false);
+  const quickOrder: QuickOrderItem | undefined = productId && objectId.test(productId) && (!variantId || objectId.test(variantId)) && Number.isInteger(quantity) && quantity >= 1 && quantity <= 99
+    ? { productId, ...(variantId ? { variantId } : {}), quantity }
+    : undefined;
+  const purchase = useQuery({ queryKey: ["purchase-options", productId], queryFn: () => cartService.purchaseOptions(productId!), enabled: Boolean(quickOrder), retry: false });
+  const variant = purchase.data?.options.find((option) => option.id === variantId);
+  const productAvailable = purchase.data && (purchase.data.hasVariants ? (variant?.availableStock ?? 0) >= quantity : !variantId && (purchase.data.availableStock ?? 0) >= quantity);
+  const canCheckout = quickOrder ? productAvailable : cart?.items.length && cart.valid;
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethodCode>("cash-on-delivery");
   const [submitting, setSubmitting] = useState(false);
-  const [location, setLocation] = useState<DeliveryLocationRecord>();
+  const [deliveryArea, setDeliveryArea] = useState<CheckoutDeliveryArea>();
   const [idempotencyKey] = useState(() => crypto.randomUUID().replaceAll("-", "_"));
-  const { register, control, handleSubmit, formState: { errors } } = useForm<CheckoutFields>({ defaultValues: { name: user?.displayName ?? "", phone: user?.phone ?? "", email: user?.email ?? "", address: "", addressLine2: "", postalCode: "", customerNote: "" } });
+  const { register, control, handleSubmit, formState: { errors } } = useForm<CheckoutFields>({ defaultValues: { name: user?.displayName ?? "", phone: user?.phone ?? "", email: user?.email ?? "", address: "", customerNote: "" } });
   const options = useQuery({ queryKey: ["checkout-options"], queryFn: cartService.options });
-  const values = useWatch({ control });
+  const [name, phone, addressLine] = useWatch({ control, name: ["name", "phone", "address"] });
   const effectivePaymentMethod = options.data?.paymentMethods.some((method) => method.code === paymentMethod) ? paymentMethod : (options.data?.paymentMethods[0]?.code ?? "cash-on-delivery");
-  const address = useMemo<CheckoutAddress>(() => ({ name: values.name ?? "", phone: values.phone ?? "", ...(values.email ? { email: values.email } : {}), locationId: location?.id ?? "", address: values.address ?? "", ...(values.addressLine2 ? { addressLine2: values.addressLine2 } : {}), ...(values.postalCode ? { postalCode: values.postalCode } : {}) }), [values, location]);
-  const completeLocation = Boolean(address.name?.trim() && address.phone?.trim() && address.locationId && address.address?.trim());
-  const quoteInput = useDebouncedValue(JSON.stringify({ address, paymentMethod: effectivePaymentMethod }), 450);
-  const quote = useQuery({ queryKey: ["checkout-quote", quoteInput], queryFn: () => { const parsed = JSON.parse(quoteInput) as { address: CheckoutAddress; paymentMethod: PaymentMethodCode }; return cartService.quote(parsed.address, parsed.paymentMethod); }, enabled: Boolean(options.isSuccess && options.data.paymentMethods.length && (user || options.data.guestCheckoutEnabled) && cart?.items.length && cart.valid && completeLocation), retry: false });
+  const destination = deliveryArea ? { deliveryArea } : undefined;
+  const areaLabel = (area: CheckoutDeliveryArea) => area === "inside-dhaka" ? t("Inside Dhaka", "ঢাকার ভিতরে") : t("Outside Dhaka", "ঢাকার বাইরে");
+  const cartPricingInputs = quickOrder ? undefined : [cart?.items.map(({ id, quantity, unitPrice }) => [id, quantity, unitPrice]), cart?.coupon?.code];
+  const quote = useQuery({
+    queryKey: ["checkout-quote", destination, effectivePaymentMethod, quickOrder, cartPricingInputs],
+    queryFn: () => cartService.quote(destination!, effectivePaymentMethod, quickOrder),
+    enabled: Boolean(options.isSuccess && options.data.paymentMethods.length && (user || options.data.guestCheckoutEnabled) && canCheckout && destination),
+    staleTime: 0,
+    retry: false,
+  });
+  const finalQuote = destination && quote.isSuccess && !quote.isFetching ? quote.data : undefined;
+  const ready = Boolean(finalQuote && canCheckout && !cartUpdating && name.trim().length >= 2 && /^\+8801\d{9}$/.test(normalizePublicPhone(phone)) && addressLine.trim().length >= 5);
+  const quickSubtotal = (variant?.price ?? purchase.data?.price ?? 0) * quantity;
+  const deliveryCharge = finalQuote ? (finalQuote.deliveryCharge === 0 ? t("Free", "ফ্রি") : money(finalQuote.deliveryCharge)) : undefined;
 
   const submit = handleSubmit(async (form) => {
-    if (!cart?.valid || !quote.data) { toast("Complete your delivery details and wait for the final total.", "error"); return; }
+    if (!ready || !destination || submitting) { toast(t("Complete your delivery details and wait for the final total.", "ডেলিভারির তথ্য পূরণ করে মোট খরচের জন্য অপেক্ষা করুন।"), "error"); return; }
     setSubmitting(true);
     try {
-      if (!location) { toast("Choose a delivery location.", "error"); return; }
-      const checkoutAddress: CheckoutAddress = { name: form.name, phone: form.phone, ...(form.email ? { email: form.email } : {}), locationId: location.id, address: form.address, ...(form.addressLine2 ? { addressLine2: form.addressLine2 } : {}), ...(form.postalCode ? { postalCode: form.postalCode } : {}) };
-      const result = await cartService.placeOrder({ address: checkoutAddress, paymentMethod: effectivePaymentMethod, idempotencyKey, ...(form.customerNote?.trim() ? { customerNote: form.customerNote.trim() } : {}) });
+      const checkoutAddress: CheckoutAddress = { ...destination, name: form.name, phone: normalizePublicPhone(form.phone), ...(form.email ? { email: form.email } : {}), address: form.address };
+      const result = await cartService.placeOrder({ address: checkoutAddress, paymentMethod: effectivePaymentMethod, idempotencyKey, ...(quickOrder ? { quickOrder } : {}), ...(form.customerNote?.trim() ? { customerNote: form.customerNote.trim() } : {}) });
       sessionStorage.setItem(`order-confirmation:${result.order.orderNumber}`, result.confirmationToken);
       await refresh();
       navigate(effectivePaymentMethod === "cash-on-delivery" ? `/order-confirmation/${result.order.orderNumber}` : `/payment/${result.order.orderNumber}`, { replace: true, state: result.order });
     } catch (error) { toast(getErrorMessage(error), "error"); } finally { setSubmitting(false); }
   });
 
-  if (!loading && !cart?.items.length) return <section className="page-container py-12"><EmptyState title="Your cart is empty" description="Add a gadget before starting checkout." action={<Button asChild><Link to="/shop">Shop gadgets</Link></Button>} /></section>;
-  if (loading || authLoading || options.isPending) return <section className="page-container py-16"><LoadingState label="Preparing secure checkout…" /></section>;
+  if (productId !== null && (!quickOrder || purchase.isError || (purchase.isSuccess && !productAvailable))) return <section className="page-container py-12"><EmptyState title={t("This selection is unavailable", "এই পণ্যটি এখন পাওয়া যাচ্ছে না")} description={t("Return to the shop to pick an in-stock product and option.", "দোকানে ফিরে স্টকে থাকা পণ্য বাছুন।")} action={<Button asChild><Link to="/shop">{t("Back to shop", "দোকানে ফিরুন")}</Link></Button>} /></section>;
+  if (!quickOrder && !loading && !cart?.items.length) return <section className="page-container py-12"><EmptyState title={t("Your cart is empty", "আপনার কার্ট খালি")} description={t("Add a product before starting checkout.", "চেকআউটের আগে কার্টে পণ্য যোগ করুন।")} action={<Button asChild><Link to="/shop">{t("Browse products", "পণ্য দেখুন")}</Link></Button>} /></section>;
+  if ((quickOrder ? purchase.isPending : loading) || authLoading || options.isPending) return <section className="page-container py-16"><LoadingState label={t("Preparing checkout…", "চেকআউট প্রস্তুত হচ্ছে…")} /></section>;
   if (options.isError) return <section className="page-container py-16"><ErrorState message={getErrorMessage(options.error)} onRetry={() => void options.refetch()} /></section>;
-  if (!user && !options.data.guestCheckoutEnabled) return <section className="page-container py-12"><EmptyState title="Sign in to continue" description="Guest checkout is currently disabled by the store. Your cart will stay ready while you sign in." action={<Button asChild><Link to="/login">Sign in securely</Link></Button>} /></section>;
+  if (!user && !options.data.guestCheckoutEnabled) return <section className="page-container py-12"><EmptyState title="Sign in to continue" description="This store requires an account to place an order." action={<Button asChild><Link to="/login" state={{ from: `/checkout${params.size ? `?${params}` : ""}` }}>Sign in securely</Link></Button>} /></section>;
   if (!options.data.paymentMethods.length) return <section className="page-container py-16"><ErrorState message="Checkout is temporarily unavailable because no payment method is active." /></section>;
 
-  return <form onSubmit={submit} className="page-container py-8 pb-28 sm:py-12 lg:pb-16">
-    <Link to="/cart" className="inline-flex items-center gap-2 text-sm font-semibold text-muted hover:text-foreground"><ArrowLeft className="size-4" />Back to cart</Link>
-    <div className="mt-5 max-w-2xl"><p className="text-xs font-bold uppercase tracking-[.2em] text-primary">One page · no surprises</p><h1 className="type-heading mt-2 text-3xl sm:text-4xl">Checkout</h1><p className="mt-3 text-muted">Tell us where to deliver. Courier routing stays behind the scenes.</p></div>
-    <div className="mt-8 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_23rem]">
-      <div className="grid gap-5">
-        <Card className="p-5 sm:p-7"><div className="flex items-center gap-3"><span className="grid size-10 place-items-center rounded-card bg-accent/30 text-primary">01</span><div><h2 className="font-semibold">Contact</h2><p className="text-sm text-muted">Used only for order and delivery updates.</p></div></div><div className="mt-6 grid gap-4 sm:grid-cols-2"><Input label="Full name" autoComplete="name" error={errors.name?.message} {...register("name", { required: "Name is required.", minLength: { value: 2, message: "Enter at least 2 characters." } })} /><Input label="Phone" placeholder="01712345678" autoComplete="tel" error={errors.phone?.message} {...register("phone", { required: "Phone is required.", pattern: { value: /^(?:\+?880|0)1\d{9}$/, message: "Enter a valid Bangladesh phone number." } })} /><Input label="Email (optional)" type="email" autoComplete="email" error={errors.email?.message} {...register("email", { pattern: { value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, message: "Enter a valid email." } })} /></div></Card>
-        <Card className="p-5 sm:p-7"><div className="flex items-center gap-3"><span className="grid size-10 place-items-center rounded-card bg-accent/30 text-primary">02</span><div><h2 className="font-semibold">Delivery location</h2><p className="text-sm text-muted">Search your area; delivery routing stays behind the scenes.</p></div></div><div className="mt-6 grid gap-4 sm:grid-cols-2"><LocationSearch value={location} onChange={setLocation} /><Input label="Street address" autoComplete="address-line1" className="sm:col-span-2" error={errors.address?.message} {...register("address", { required: "Address is required.", minLength: { value: 5, message: "Add a little more address detail." } })} /><Input label="Apartment, floor, landmark (optional)" autoComplete="address-line2" {...register("addressLine2")} /><Input label="Postal code (optional)" autoComplete="postal-code" {...register("postalCode")} /></div></Card>
-        <Card className="p-5 sm:p-7"><div className="flex items-center gap-3"><span className="grid size-10 place-items-center rounded-card bg-accent/30 text-primary">03</span><div><h2 className="font-semibold">Payment</h2><p className="text-sm text-muted">Only payment methods enabled by the store are shown.</p></div></div><div className="mt-6"><Radio label="Payment method" value={effectivePaymentMethod} onValueChange={(value) => setPaymentMethod(value as PaymentMethodCode)} options={(options.data?.paymentMethods ?? []).map((method) => ({ value: method.code, label: `${method.label}${method.demo ? " · Demo" : ""}` }))} />{options.data?.paymentMethods.find((method) => method.code === effectivePaymentMethod)?.demo ? <p className="mt-3 rounded-card border border-warning/25 bg-warning/10 p-3 text-sm text-warning"><strong>Demo mode:</strong> no real money will be charged and any success is recorded as simulated.</p> : null}{options.data?.paymentMethods.find((method) => method.code === effectivePaymentMethod)?.instructions ? <p className="mt-3 rounded-card bg-accent/20 p-3 text-sm text-muted">{options.data.paymentMethods.find((method) => method.code === effectivePaymentMethod)?.instructions}</p> : null}</div><Textarea label="Order note (optional)" className="mt-5" {...register("customerNote")} /></Card>
-      </div>
-      <aside className="theme-panel p-5 lg:sticky lg:top-24 sm:p-6"><div className="flex items-center gap-2"><PackageCheck className="size-5 text-primary" /><h2 className="text-lg font-semibold">Final total</h2></div><dl className="mt-5 space-y-3 text-sm"><div className="flex justify-between"><dt className="text-muted">Subtotal</dt><dd>{formatMoney(quote.data?.subtotal ?? cart?.subtotal ?? 0)}</dd></div><div className="flex justify-between text-success"><dt>Discount</dt><dd>−{formatMoney(quote.data?.discount ?? cart?.discount ?? 0)}</dd></div><div className="flex justify-between"><dt className="text-muted">Delivery</dt><dd>{quote.isFetching ? "Calculating…" : quote.data ? (quote.data.delivery.freeDeliveryApplied ? "Free" : formatMoney(quote.data.deliveryCharge)) : "Add location"}</dd></div><div className="flex justify-between"><dt className="text-muted">Payment charge</dt><dd>{quote.data ? formatMoney(quote.data.paymentCharge) : "—"}</dd></div><div className="flex items-end justify-between border-t border-line pt-4"><dt className="font-semibold">Grand total</dt><dd className="text-2xl font-bold">{quote.data ? formatMoney(quote.data.grandTotal) : "—"}</dd></div></dl>{quote.data ? <p className="mt-4 rounded-card bg-accent/20 p-3 text-xs leading-5 text-muted"><span className="block font-semibold text-foreground">{quote.data.delivery.locationLabel}</span>Estimated delivery: {quote.data.delivery.etaMinDays}–{quote.data.delivery.etaMaxDays} days{quote.data.delivery.weightFee > 0 ? " · weight pricing applied" : ""}</p> : null}{quote.isError ? <p className="mt-4 rounded-card bg-error/10 p-3 text-sm text-error" role="alert">{getErrorMessage(quote.error)}</p> : null}<Button type="submit" size="lg" className="mt-6 hidden w-full lg:flex" disabled={!quote.data || submitting}>{submitting ? <LoaderCircle className="size-4 animate-spin" /> : <LockKeyhole className="size-4" />}{submitting ? "Placing order…" : "Place order"}</Button><div className="mt-5 grid gap-3 border-t border-line pt-5 text-xs text-muted"><p className="flex gap-2"><ShieldCheck className="size-4 shrink-0 text-primary" />Totals are recalculated on the server.</p><p className="flex gap-2"><LockKeyhole className="size-4 shrink-0 text-primary" />Duplicate submissions are safely blocked.</p></div></aside>
+  const selectedPayment = options.data.paymentMethods.find((method) => method.code === effectivePaymentMethod);
+  const orderLines = quickOrder && purchase.data
+    ? [{ id: quickOrder.productId, productName: purchase.data.productName, attributes: variant?.attributes ?? [], quantity, unitPrice: variant?.price ?? purchase.data.price ?? 0, lineTotal: quickSubtotal, availableStock: variant?.availableStock ?? purchase.data.availableStock ?? 0, image: variant?.images?.[0] ?? purchase.data.image }]
+    : cart?.items ?? [];
+
+  async function changeCartItem(id: string, nextQuantity: number) {
+    setCartUpdating(true);
+    try {
+      await (nextQuantity ? updateItem(id, nextQuantity) : removeItem(id));
+    } catch (error) {
+      toast(getErrorMessage(error), "error");
+    } finally {
+      setCartUpdating(false);
+    }
+  }
+
+  const deliveryStatus = finalQuote ? deliveryCharge
+    : destination && quote.isFetching ? t("Calculating…", "হিসাব হচ্ছে…")
+    : quote.isError ? t("Unavailable", "পাওয়া যায়নি") : t("Choose inside or outside Dhaka", "ঢাকার ভিতরে বা বাইরে বেছে নিন");
+  const placeLabel = submitting ? t("Placing order…", "অর্ডার দেওয়া হচ্ছে…") : t("Confirm order", "অর্ডার কনফার্ম করুন");
+
+  return <form onSubmit={submit} className="page-container py-5 pb-28 sm:pt-8 lg:pb-12">
+    <Link to={quickOrder ? "/shop" : "/cart"} className="inline-flex items-center gap-2 text-sm font-semibold text-muted hover:text-foreground"><ArrowLeft aria-hidden="true" className="size-4" />{quickOrder ? t("Back to shop", "দোকানে ফিরুন") : t("Back to cart", "কার্টে ফিরুন")}</Link>
+    <h1 className="type-heading mt-3">{quickOrder ? t("Quick checkout", "দ্রুত অর্ডার") : t("Checkout", "চেকআউট")}</h1>
+    <div className="mt-4 grid items-start gap-4 lg:grid-cols-2 lg:gap-6">
+      <Card className="grid gap-5 overflow-visible p-4 sm:p-6">
+        <div><h2 className="text-xl font-bold">{t("Delivery details", "ডেলিভারির তথ্য")}</h2><p className="mt-1 text-sm text-muted">{t("Enter your name, mobile number and complete address to place your order.", "অর্ডার করতে আপনার নাম, মোবাইল নম্বর ও সম্পূর্ণ ঠিকানা লিখুন।")}</p></div>
+        <Input label={t("Your name", "আপনার নাম")} placeholder={t("Enter your full name", "আপনার সম্পূর্ণ নাম লিখুন")} autoComplete="name" error={errors.name?.message} {...register("name", { required: t("Name is required.", "আপনার নাম লিখুন।"), validate: (value) => value.trim().length >= 2 || t("Enter at least 2 characters.", "অন্তত ২ অক্ষরের নাম লিখুন।") })} />
+        <Input label={t("Your mobile number", "আপনার মোবাইল নম্বর")} type="tel" placeholder={bn ? "০১৭১২৩৪৫৬৭৮" : "01712345678"} autoComplete="tel" error={errors.phone?.message} {...register("phone", { validate: (value) => /^\+8801\d{9}$/.test(normalizePublicPhone(value)) || t("Enter a valid Bangladesh mobile number.", "সঠিক বাংলাদেশি মোবাইল নম্বর দিন।") })} />
+        <Textarea label={t("Your full address", "আপনার সম্পূর্ণ ঠিকানা")} autoComplete="address-line1" rows={3} error={errors.address?.message} placeholder={t("House or village, road, thana and district", "বাসা বা গ্রাম, রাস্তা, থানা ও জেলার নাম লিখুন")} maxLength={200} {...register("address", { validate: (value) => value.trim().length >= 5 || t("Enter a complete address.", "সম্পূর্ণ ঠিকানা লিখুন।") })} />
+        <fieldset className="grid min-w-0 gap-3 rounded-card border border-line bg-background p-3 sm:p-4">
+          <legend className="px-1 text-sm font-semibold">{t("Delivery area", "ডেলিভারি এলাকা")}</legend>
+          <div className="grid gap-2">
+            {options.data.deliveryAreas.map(({ area, fee }) => <label key={area} className="flex min-h-12 cursor-pointer items-center gap-3 rounded-lg border border-line bg-surface px-3 py-2 has-checked:border-primary has-checked:bg-accent/25">
+              <input type="radio" name="deliveryArea" value={area} checked={deliveryArea === area} onChange={() => setDeliveryArea(area)} disabled={fee === null || submitting} className="size-4 shrink-0 accent-primary" />
+              <span className="min-w-0 flex-1 text-sm font-semibold">{areaLabel(area)}</span>
+              <span className="text-right text-sm">{fee === null ? t("Unavailable", "পাওয়া যাচ্ছে না") : fee === 0 ? t("Free", "ফ্রি") : money(fee)}</span>
+            </label>)}
+          </div>
+          <p className="flex flex-wrap justify-between gap-x-3 text-sm text-muted" aria-live="polite"><span>{t("Delivery charge", "ডেলিভারি খরচ")}</span><strong className="text-foreground">{deliveryStatus}</strong></p>
+        </fieldset>
+        <details className="rounded-card border border-line px-3 py-2">
+          <summary className="cursor-pointer py-1 text-sm font-semibold">{t("Additional details (optional)", "অতিরিক্ত তথ্য (ঐচ্ছিক)")}</summary>
+          <div className="grid gap-3 py-3"><Input label={t("Email", "ইমেইল")} type="email" autoComplete="email" error={errors.email?.message} {...register("email", { pattern: { value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, message: t("Enter a valid email.", "সঠিক ইমেইল ঠিকানা দিন।") } })} /><Textarea label={t("Order note", "অর্ডার নোট")} {...register("customerNote")} /></div>
+        </details>
+        <div className="border-t border-line pt-4">
+          <Radio label={t("Payment method", "পেমেন্ট পদ্ধতি")} value={effectivePaymentMethod} onValueChange={(value) => setPaymentMethod(value as PaymentMethodCode)} options={options.data.paymentMethods.map((method) => ({ value: method.code, label: `${bn && method.code === "cash-on-delivery" ? "ক্যাশ অন ডেলিভারি" : method.label}${method.demo ? t(" · Demo", " · ডেমো") : ""}` }))} />
+          {selectedPayment?.demo ? <p className="mt-3 rounded-card bg-warning/10 p-3 text-sm text-warning">{t("Demo payment. No real money will be charged.", "ডেমো পেমেন্ট। কোনো টাকা কাটা হবে না।")}</p> : null}
+          {selectedPayment?.instructions ? <p className="mt-3 rounded-card bg-accent/20 p-3 text-sm text-muted">{selectedPayment.instructions}</p> : null}
+        </div>
+        <Button type="submit" size="lg" className="hidden w-full text-base lg:flex" disabled={!ready || submitting}>{submitting ? <LoaderCircle aria-hidden="true" className="size-4 animate-spin" /> : <LockKeyhole aria-hidden="true" className="size-4" />}{placeLabel}</Button>
+      </Card>
+      <aside className="theme-panel min-w-0 p-4 sm:p-6 lg:sticky lg:top-36">
+        <h2 className="flex items-center gap-2 border-b border-line pb-4 text-xl font-bold"><PackageCheck aria-hidden="true" className="size-5 shrink-0 text-primary" />{t("Your order", "আপনার অর্ডার")}</h2>
+        <ul className="divide-y divide-line">
+          {orderLines.map((item) => <li key={item.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 py-4 sm:gap-3">
+            {item.image ? <img src={item.image.url} alt="" className="size-11 rounded-lg border border-line object-cover sm:size-14" /> : <span className="grid size-11 place-items-center rounded-lg bg-accent/25 sm:size-14"><Package aria-hidden="true" className="size-5 text-primary" /></span>}
+            <div className="min-w-0"><p className="wrap-anywhere text-sm font-semibold">{item.productName}</p>{item.attributes.length ? <p className="wrap-anywhere text-xs text-muted">{item.attributes.map(({ value }) => value).join(" · ")}</p> : null}<p className="text-xs text-muted">{money(item.unitPrice)}</p></div>
+            <strong className="text-sm">{money(item.lineTotal)}</strong>
+            <div className="col-start-2 col-span-2 flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center gap-2 rounded-lg border border-line" role="group" aria-label={`${t("Quantity", "পরিমাণ")} · ${item.productName}`}>
+                <button type="button" aria-label={t("Decrease quantity", "পরিমাণ কমান")} className="grid size-9 place-items-center rounded-l-lg bg-background text-primary disabled:opacity-40" disabled={item.quantity <= 1 || submitting || cartUpdating} onClick={() => quickOrder ? setQuantity(quantity - 1) : void changeCartItem(item.id, item.quantity - 1)}><Minus aria-hidden="true" className="size-4" /></button>
+                <span aria-live="polite" className="min-w-4 text-center text-sm">{item.quantity.toLocaleString(numberLocale)}</span>
+                <button type="button" aria-label={t("Increase quantity", "পরিমাণ বাড়ান")} className="grid size-9 place-items-center rounded-r-lg bg-background text-primary disabled:opacity-40" disabled={item.quantity >= Math.min(item.availableStock, 99) || submitting || cartUpdating} onClick={() => quickOrder ? setQuantity(quantity + 1) : void changeCartItem(item.id, item.quantity + 1)}><Plus aria-hidden="true" className="size-4" /></button>
+              </div>
+              {!quickOrder ? <button type="button" aria-label={`${t("Remove", "সরান")} · ${item.productName}`} className="grid size-9 place-items-center rounded-lg text-error hover:bg-error/10" disabled={submitting || cartUpdating} onClick={() => void changeCartItem(item.id, 0)}><Trash2 aria-hidden="true" className="size-4" /></button> : null}
+            </div>
+          </li>)}
+        </ul>
+        <dl className="space-y-3 border-t border-line pt-4 text-sm">
+          <div className="flex justify-between gap-3"><dt className="text-muted">{t("Subtotal", "পণ্যের মোট দাম")}</dt><dd>{money(finalQuote?.subtotal ?? (quickOrder ? quickSubtotal : cart?.subtotal) ?? 0)}</dd></div>
+          {(finalQuote?.discount ?? (quickOrder ? 0 : cart?.discount) ?? 0) > 0 ? <div className="flex justify-between gap-3 text-success"><dt>{t("Discount", "ছাড়")}</dt><dd>−{money(finalQuote?.discount ?? cart?.discount ?? 0)}</dd></div> : null}
+          <div className="flex justify-between gap-3"><dt className="text-muted">{t("Delivery charge", "ডেলিভারি খরচ")}</dt><dd className="text-right">{deliveryStatus}</dd></div>
+          {finalQuote && finalQuote.paymentCharge > 0 ? <div className="flex justify-between gap-3"><dt className="text-muted">{t("Payment charge", "পেমেন্ট চার্জ")}</dt><dd>{money(finalQuote.paymentCharge)}</dd></div> : null}
+          <div className="flex items-baseline justify-between gap-3 border-t border-line pt-4"><dt className="font-semibold">{t("Grand total", "সর্বমোট")}</dt><dd className="text-xl font-bold text-primary" aria-live="polite">{finalQuote ? money(finalQuote.grandTotal) : "—"}</dd></div>
+        </dl>
+        {finalQuote ? <p className="mt-4 wrap-anywhere rounded-card bg-accent/20 p-3 text-xs leading-5 text-muted"><span className="block font-semibold text-foreground">{deliveryArea ? areaLabel(deliveryArea) : finalQuote.delivery.locationLabel}</span>{t("Estimated delivery", "সম্ভাব্য ডেলিভারি সময়")} · {finalQuote.delivery.etaMinDays.toLocaleString(numberLocale)}–{finalQuote.delivery.etaMaxDays.toLocaleString(numberLocale)} {t("days", "দিন")}</p> : null}
+        {destination && quote.isError ? <p className="mt-4 rounded-card bg-error/10 p-3 text-sm text-error" role="alert">{getErrorMessage(quote.error)}</p> : null}
+      </aside>
     </div>
-    <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 p-3 backdrop-blur lg:hidden"><Button type="submit" size="lg" className="mx-auto w-full max-w-xl" disabled={!quote.data || submitting}>{submitting ? <LoaderCircle className="size-4 animate-spin" /> : <LockKeyhole className="size-4" />}{submitting ? "Placing order…" : quote.data ? `Place order · ${formatMoney(quote.data.grandTotal)}` : "Complete delivery details"}</Button></div>
+    <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface/95 px-3 pt-3 pb-[calc(.75rem+env(safe-area-inset-bottom))] backdrop-blur lg:hidden"><Button type="submit" size="lg" className="mx-auto w-full max-w-xl" disabled={!ready || submitting}>{submitting ? <LoaderCircle aria-hidden="true" className="size-4 animate-spin" /> : <LockKeyhole aria-hidden="true" className="size-4" />}{placeLabel}{!submitting && finalQuote && ` · ${money(finalQuote.grandTotal)}`}</Button></div>
   </form>;
 }

@@ -1,0 +1,12 @@
+**/node_modules
+**/dist
+.git
+.cache
+.data
+.tools
+.logs
+.runtime
+.tmp
+**/.env
+**/.env.*
+**/coverage

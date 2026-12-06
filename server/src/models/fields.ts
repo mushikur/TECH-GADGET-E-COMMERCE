@@ -21,7 +21,7 @@ export const positiveInteger = () => ({
 });
 export const objectId = (ref: string, required = true) => ({ type: Schema.Types.ObjectId, ref, required });
 
-export const addressSchema = new Schema({
+const addressFields = {
   recipientName: requiredText(120),
   phone: { type: String, required: true, trim: true, match: phonePattern },
   line1: requiredText(200),
@@ -31,6 +31,16 @@ export const addressSchema = new Schema({
   division: requiredText(100),
   postalCode: optionalText(20),
   countryCode: { type: String, default: "BD", enum: ["BD"] },
+};
+
+export const addressSchema = new Schema(addressFields, { _id: false, strict: "throw" });
+
+// Checkout can take the complete address in line1 without a separate locality selection.
+export const orderAddressSchema = new Schema({
+  ...addressFields,
+  area: optionalText(100),
+  district: optionalText(100),
+  division: optionalText(100),
 }, { _id: false, strict: "throw" });
 
 export const attributeSchema = new Schema({

@@ -1,5 +1,7 @@
+import { DEFAULT_STORE_NAME } from "@tech-commerce/shared";
+
 export const appConfig = {
-  name: import.meta.env.VITE_APP_NAME?.trim() || "NEXORA",
-  apiUrl: import.meta.env.VITE_API_URL?.trim() || "http://localhost:4000/api/v1",
+  name: DEFAULT_STORE_NAME,
+  apiUrl: import.meta.env.VITE_API_URL?.trim() || "/api/v1",
 } as const;
 

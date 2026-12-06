@@ -58,6 +58,7 @@ integration("versioned catalog and authentication API integration", () => {
     });
     await Review.create({ product: createdProducts[0]!._id, customer: user._id, order: order._id, rating: 5, body: "Excellent sound and fit.", status: "approved", verifiedPurchase: true });
     await ProductVariant.create({ product: createdProducts[1]!._id, attributes: [{ name: "Color", value: "White" }, { name: "Storage", value: "128GB" }], sku: `NOV-${suffix}-WT`, price: 300, costPrice: 100, stock: 6, status: "active" });
+    await ProductVariant.create({ product: createdProducts[1]!._id, attributes: [{ name: "Color", value: "Black" }, { name: "Storage", value: "256GB" }], sku: `NOV-${suffix}-BK`, price: 350, costPrice: 110, stock: 6, status: "active" });
   });
 
   afterAll(async () => {
@@ -88,6 +89,9 @@ integration("versioned catalog and authentication API integration", () => {
     const product = await request(app).get(`/api/v1/products/${featuredSlug}`).expect(200);
     expect(product.body.data).toMatchObject({ name: "Orbit Pods", basePrice: 200, availableStock: 3, inStock: true, rating: 5, reviewCount: 1, brand: { name: "API Test Brand" }, category: { name: "API Test Audio" } });
     expect(product.body.data.images[0]).toMatchObject({ url: "https://example.test/orbit.webp", alt: "Orbit Pods in graphite", width: 1200, height: 1200 });
+    expect(product.body.data.warranty.durationMonths).toBe(24);
+    expect(product.body.data.reviews).toEqual([expect.objectContaining({ body: "Excellent sound and fit.", rating: 5 })]);
+    expect(product.body.data.reviews[0]).not.toHaveProperty("customer");
     expect(product.body.data).not.toHaveProperty("costPrice");
     expect((await request(app).get(`/api/v1/products/${draftSlug}`).expect(404)).body.error.code).toBe("PRODUCT_NOT_FOUND");
   });
@@ -98,6 +102,8 @@ integration("versioned catalog and authentication API integration", () => {
     expect(brandSearch.body.meta.pagination.total).toBeGreaterThanOrEqual(3);
     const variant = await request(app).get("/api/v1/products?color=White&storage=128GB&availability=in_stock&sort=price_asc").expect(200);
     expect(variant.body.data.map((item: { name: string }) => item.name)).toContain("Nova Keyboard");
+    const invalidCombination = await request(app).get(`/api/v1/products?category=${categoryId}&color=White&storage=256GB`).expect(200);
+    expect(invalidCombination.body.data).toEqual([]);
     const premium = await request(app).get("/api/v1/products?minRating=4&minWarrantyMonths=24&minDiscountPercent=20&sort=rating_desc").expect(200);
     expect(premium.body.data.map((item: { slug: string }) => item.slug)).toContain(featuredSlug);
     const unavailable = await request(app).get("/api/v1/products?availability=out_of_stock").expect(200);

@@ -7,9 +7,9 @@ export type ScannerState = "idle" | "scanning" | "success" | "error";
 
 const labels: Record<ScannerState, string> = {
   idle: "Security link ready",
-  scanning: "Verifying encrypted credentials",
-  success: "Identity verified",
-  error: "Credentials could not be verified",
+  scanning: "Processing request",
+  success: "Request completed",
+  error: "Request unsuccessful",
 };
 
 export function SecurityScanner({ state = "idle" }: { state?: ScannerState }) {

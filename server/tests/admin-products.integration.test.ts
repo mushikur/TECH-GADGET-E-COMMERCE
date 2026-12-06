@@ -132,7 +132,7 @@ integration("admin product management", () => {
   it("keeps demo seeding idempotent and never overwrites admin edits", async () => {
     const namespace = `test-${suffix}`;
     const firstRun = await seedDemoProducts({ namespace });
-    expect(firstRun).toMatchObject({ createdProducts: 13, totalDefinitions: 13 });
+    expect(firstRun).toMatchObject({ createdProducts: 24, totalDefinitions: 24 });
     const demo = await Product.findOne({ seedKey: `${namespace}:nova-buds-pro` }).select("+seedKey");
     demo!.name = "Admin-edited Demo Buds";
     demo!.salePrice = 99900;
@@ -141,7 +141,7 @@ integration("admin product management", () => {
     const preserved = await Product.findOne({ seedKey: `${namespace}:nova-buds-pro` }).select("+seedKey");
     expect(preserved).toMatchObject({ name: "Admin-edited Demo Buds", salePrice: 99900 });
     const demoProductIds = await Product.find({ seedKey: { $regex: `^${namespace}:` } }).distinct("_id");
-    expect(demoProductIds).toHaveLength(13);
+    expect(demoProductIds).toHaveLength(24);
     expect(await ProductVariant.countDocuments({ product: { $in: demoProductIds } })).toBeGreaterThan(0);
   });
 });

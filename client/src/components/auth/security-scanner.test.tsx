@@ -10,9 +10,9 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 describe("SecurityScanner", () => {
   it.each([
     ["idle", "Security link ready"],
-    ["scanning", "Verifying encrypted credentials"],
-    ["success", "Identity verified"],
-    ["error", "Credentials could not be verified"],
+    ["scanning", "Processing request"],
+    ["success", "Request completed"],
+    ["error", "Request unsuccessful"],
   ] as const)("announces the %s state", (state, label) => {
     render(<SecurityScanner state={state} />);
     expect(screen.getByRole("status").textContent).toContain(label);

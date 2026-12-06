@@ -1,4 +1,5 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
+import { checkoutDeliveryAreas, districtSearchTerms, findBangladeshDistrict, isDhakaDistrictRule, normalizeBangladeshRegion, type CheckoutDeliveryArea } from "@tech-commerce/shared";
 import mongoose, { Types, type ClientSession } from "mongoose";
 
 import { Product, ProductVariant, InventoryMovement } from "../models/catalog.js";
@@ -7,13 +8,13 @@ import { Coupon } from "../models/experience.js";
 import { Payment } from "../models/fulfillment.js";
 import {
   createCart, findCartMedia, findCartProducts, findCartVariants, findCheckoutSettings, findCoupon,
-  findCouponByCode, findCustomerCart, findDeliveryLocation, findDeliveryRules, findGuestCart,
+  findCouponByCode, findCustomerCart, findDeliveryLocation, findDeliveryLocationsByDistrict, findDeliveryRules, findGuestCart,
   findOrderByIdempotencyKey, findOrderForConfirmation, findPaymentForOrder, findShipmentForOrder,
   type CartOwner,
 } from "../repositories/cart.repository.js";
 import { env } from "../config/env.js";
 import { AppError } from "../utils/app-error.js";
-import type { AddCartItemInput, CheckoutQuoteInput, PlaceOrderInput, UpdateCartItemInput } from "../validators/cart.validator.js";
+import type { AddCartItemInput, CheckoutLocationInput, CheckoutQuoteInput, PlaceOrderInput, UpdateCartItemInput } from "../validators/cart.validator.js";
 
 type CartDocument = NonNullable<Awaited<ReturnType<typeof findCustomerCart>>>;
 interface MediaReference { asset: unknown; alt?: string | null; sortOrder?: number }
@@ -55,7 +56,6 @@ const fallbackMethods: PaymentMethodConfiguration[] = [
 export const hashCartToken = (token: string) => createHash("sha256").update(token).digest("hex");
 export const createCartToken = () => randomBytes(32).toString("base64url");
 const confirmationToken = (idempotencyKey: string) => createHmac("sha256", env.JWT_ACCESS_SECRET).update(`order-confirmation:${idempotencyKey}`).digest("base64url");
-const normalize = (value?: string | null) => value?.trim().toLowerCase() ?? "";
 
 async function getOrCreateCart(owner: CartOwner) {
   if (owner.customerId) {
@@ -130,10 +130,10 @@ function couponState(coupon: Awaited<ReturnType<typeof findCoupon>>, lines: Reso
 async function resolveCart(cart: CartDocument, session?: ClientSession): Promise<ResolvedCart> {
   const productIds = cart.items.map((item) => item.product);
   const variantIds = cart.items.flatMap((item) => item.variant ? [item.variant] : []);
-  const [productRecords, variantRecords] = await Promise.all([
-    findCartProducts(productIds, session),
-    findCartVariants(variantIds, session),
-  ]);
+  // Operations sharing a transaction session must run in sequence.
+  const [productRecords, variantRecords] = session
+    ? [await findCartProducts(productIds, session), await findCartVariants(variantIds, session)]
+    : await Promise.all([findCartProducts(productIds), findCartVariants(variantIds)]);
   const products = productRecords as unknown as CatalogProduct[];
   const variants = variantRecords as unknown as CatalogVariant[];
   const productMap = new Map(products.map((product) => [String(product._id), product]));
@@ -192,13 +192,26 @@ export async function getCart(owner: CartOwner) {
 }
 
 export async function getPurchaseOptions(productId: string) {
-  const product = await Product.findOne({ _id: productId, status: "active", deletedAt: null }).select("name hasVariants stock reservedStock basePrice salePrice").lean();
+  const product = await Product.findOne({ _id: productId, status: "active", deletedAt: null }).select("name hasVariants stock reservedStock basePrice salePrice images").lean();
   if (!product) throw new AppError(404, "PRODUCT_NOT_AVAILABLE", "This product is not available.");
-  if (!product.hasVariants) return { productId, productName: product.name, hasVariants: false, options: [] };
-  const variants = await ProductVariant.find({ product: product._id, status: "active" }).select("attributes sku price salePrice stock reservedStock").sort({ createdAt: 1 }).lean();
+  const reference = [...(product.images ?? [])].sort((a, b) => a.sortOrder - b.sortOrder)[0];
+  const variants = product.hasVariants ? await ProductVariant.find({ product: product._id, status: "active" }).select("attributes sku price salePrice stock reservedStock images").sort({ createdAt: 1 }).lean() : [];
+  const assetIds = variants.flatMap((variant) => (variant.images ?? []).map(({ asset }) => asset));
+  if (reference) assetIds.push(reference.asset);
+  const media = new Map((await findCartMedia(assetIds)).map((asset) => [String(asset._id), asset]));
+  const primaryAsset = reference ? media.get(String(reference.asset)) : undefined;
+  const image = primaryAsset?.publicUrl ? { url: primaryAsset.publicUrl, alt: reference?.alt || primaryAsset.alt || product.name } : undefined;
+  if (!product.hasVariants) return { productId, productName: product.name, hasVariants: false, options: [], price: product.salePrice ?? product.basePrice, availableStock: Math.max(0, product.stock - product.reservedStock), image };
   return {
-    productId, productName: product.name, hasVariants: true,
-    options: variants.map((variant) => ({ id: String(variant._id), sku: variant.sku, attributes: variant.attributes, price: variant.salePrice ?? variant.price, ...(variant.salePrice != null ? { originalPrice: variant.price } : {}), availableStock: Math.max(0, variant.stock - variant.reservedStock), inStock: variant.stock > variant.reservedStock })),
+    productId, productName: product.name, hasVariants: true, image,
+    options: variants.map((variant) => ({
+      id: String(variant._id), sku: variant.sku, attributes: variant.attributes, price: variant.salePrice ?? variant.price,
+      ...(variant.salePrice != null ? { originalPrice: variant.price } : {}), availableStock: Math.max(0, variant.stock - variant.reservedStock), inStock: variant.stock > variant.reservedStock,
+      images: (variant.images ?? []).flatMap(({ asset, alt }) => {
+        const image = media.get(String(asset));
+        return image?.publicUrl ? [{ assetId: String(asset), url: image.publicUrl, alt: alt || image.alt || product.name }] : [];
+      }),
+    })),
   };
 }
 
@@ -270,17 +283,94 @@ function paymentCharge(method: PaymentMethodConfiguration, amount: number) {
   return method.maximumCharge == null ? charge : Math.min(charge, method.maximumCharge);
 }
 
-async function deliveryQuote(input: CheckoutQuoteInput, merchandiseTotal: number, lines: ResolvedLine[], session?: ClientSession) {
-  const [rules, locationRecord] = await Promise.all([findDeliveryRules(session), findDeliveryLocation(input.address.locationId, session)]);
-  if (!locationRecord) throw new AppError(422, "DELIVERY_LOCATION_UNAVAILABLE", "Choose an available delivery location.");
-  const location = locationRecord as unknown as { _id: Types.ObjectId; code: string; label: string; division: string; district: string; area?: string; zone?: { _id: Types.ObjectId; name: string; code: string } | Types.ObjectId };
-  const division = normalize(location.division);
-  const district = normalize(location.district);
-  const area = normalize(location.area);
+interface DeliveryDestination {
+  _id?: Types.ObjectId;
+  code: string;
+  label: string;
+  division: string;
+  district: string;
+  area?: string | null;
+  zone?: { _id: Types.ObjectId; name: string } | Types.ObjectId | null;
+}
+
+const normalizeArea = (name?: string | null) => name?.normalize("NFC").trim().toLowerCase().replace(/\s+/gu, " ") ?? "";
+
+async function resolveDeliveryDestination(input: Exclude<CheckoutLocationInput, { deliveryArea: CheckoutDeliveryArea }>, pricedZones: Set<string>, session?: ClientSession): Promise<DeliveryDestination> {
+  if ("locationId" in input) {
+    const listed = await findDeliveryLocation(input.locationId, session);
+    if (!listed) throw new AppError(422, "DELIVERY_LOCATION_UNAVAILABLE", "Choose an available delivery location.");
+    return listed;
+  }
+
+  const region = findBangladeshDistrict(input.districtCode);
+  if (!region) throw new AppError(422, "DELIVERY_LOCATION_UNAVAILABLE", "Choose a district in Bangladesh.");
+  const division = normalizeBangladeshRegion(region.division);
+  const district = normalizeBangladeshRegion(region.district);
+  const candidates = (await findDeliveryLocationsByDistrict(districtSearchTerms(region.district), session))
+    .filter((location) => normalizeBangladeshRegion(location.division) === division && normalizeBangladeshRegion(location.district) === district);
+  const sameArea = candidates.filter((location) => normalizeArea(location.area) === normalizeArea(input.area));
+  // Some imports register an area more than once. Prefer the listing with a configured zone rate.
+  const isPriced = (location: DeliveryDestination) => {
+    const zone = location.zone;
+    return zone && pricedZones.has(String("_id" in zone ? zone._id : zone));
+  };
+  const listed = sameArea.find(isPriced) ?? sameArea[0];
+  if (listed) return listed;
+
+  const districtLocation = candidates.find((location) => !location.area && isPriced(location));
+  return {
+    code: `BD-${region.code.toUpperCase()}`, label: `${input.area}, ${region.district}`,
+    division: region.division, district: region.district, area: input.area,
+    ...(districtLocation?.zone ? { zone: districtLocation.zone } : {}),
+  };
+}
+
+function checkoutAreaRule(area: CheckoutDeliveryArea, rules: Awaited<ReturnType<typeof findDeliveryRules>>) {
+  const outsideRate = rules.find((rule) => rule.scope === "default");
+  return area === "inside-dhaka" ? rules.find(isDhakaDistrictRule) ?? outsideRate : outsideRate;
+}
+
+interface DeliveryQuote {
+  ruleId: string;
+  ruleName: string;
+  scope: Awaited<ReturnType<typeof findDeliveryRules>>[number]["scope"];
+  fee: number;
+  baseFee: number;
+  weightFee: number;
+  freeDeliveryApplied: boolean;
+  totalWeightGrams?: number;
+  locationId?: string;
+  locationCode: string;
+  locationLabel: string;
+  zoneName?: string;
+  division?: string;
+  district?: string;
+  area?: string;
+  etaMinDays: number;
+  etaMaxDays: number;
+}
+
+async function deliveryQuote(input: CheckoutLocationInput, merchandiseTotal: number, lines: ResolvedLine[], session?: ClientSession): Promise<DeliveryQuote> {
+  const rules = await findDeliveryRules(session);
+  if ("deliveryArea" in input) {
+    const rule = checkoutAreaRule(input.deliveryArea, rules);
+    if (!rule) throw new AppError(422, "DELIVERY_UNAVAILABLE", "Delivery is not configured for this area yet.");
+    return {
+      ruleId: String(rule._id), ruleName: rule.name, scope: rule.scope, fee: rule.fee, baseFee: rule.fee,
+      weightFee: 0, freeDeliveryApplied: false, locationCode: input.deliveryArea.toUpperCase(),
+      locationLabel: input.deliveryArea === "inside-dhaka" ? "Inside Dhaka" : "Outside Dhaka",
+      etaMinDays: rule.etaMinDays, etaMaxDays: rule.etaMaxDays,
+    };
+  }
+  const pricedZones = new Set(rules.filter((rule) => rule.scope === "zone").map((rule) => String(rule.zone)));
+  const location = await resolveDeliveryDestination(input, pricedZones, session);
+  const division = normalizeBangladeshRegion(location.division);
+  const district = normalizeBangladeshRegion(location.district);
+  const area = normalizeArea(location.area);
   const zoneId = location.zone && typeof location.zone === "object" && "_id" in location.zone ? location.zone._id : location.zone;
-  const rule = rules.find((candidate) => candidate.scope === "area" && normalize(candidate.division) === division && normalize(candidate.district) === district && normalize(candidate.area) === area)
-    ?? rules.find((candidate) => candidate.scope === "district" && normalize(candidate.division) === division && normalize(candidate.district) === district)
-    ?? rules.find((candidate) => candidate.scope === "division" && normalize(candidate.division) === division)
+  const rule = rules.find((candidate) => candidate.scope === "area" && normalizeBangladeshRegion(candidate.division) === division && normalizeBangladeshRegion(candidate.district) === district && normalizeArea(candidate.area) === area)
+    ?? rules.find((candidate) => candidate.scope === "district" && normalizeBangladeshRegion(candidate.division) === division && normalizeBangladeshRegion(candidate.district) === district)
+    ?? rules.find((candidate) => candidate.scope === "division" && normalizeBangladeshRegion(candidate.division) === division)
     ?? (zoneId ? rules.find((candidate) => candidate.scope === "zone" && String(candidate.zone) === String(zoneId)) : undefined)
     ?? rules.find((candidate) => candidate.scope === "default");
   if (!rule) throw new AppError(422, "DELIVERY_UNAVAILABLE", "Delivery is not configured for this location yet.");
@@ -298,7 +388,7 @@ async function deliveryQuote(input: CheckoutQuoteInput, merchandiseTotal: number
   const zoneName = location.zone && typeof location.zone === "object" && "name" in location.zone ? location.zone.name : undefined;
   return {
     ruleId: String(rule._id), ruleName: rule.name, scope: rule.scope, fee, baseFee: rule.fee, weightFee, freeDeliveryApplied,
-    ...(totalWeightGrams !== undefined ? { totalWeightGrams } : {}), locationId: String(location._id), locationCode: location.code,
+    ...(totalWeightGrams !== undefined ? { totalWeightGrams } : {}), ...(location._id ? { locationId: String(location._id) } : {}), locationCode: location.code,
     locationLabel: location.label, division: location.division, district: location.district, area: location.area ?? location.district,
     ...(zoneName ? { zoneName } : {}), etaMinDays: rule.etaMinDays, etaMaxDays: rule.etaMaxDays,
   };
@@ -313,7 +403,7 @@ async function quoteFromResolved(resolved: ResolvedCart, input: CheckoutQuoteInp
   const method = config.paymentMethods.find((candidate) => candidate.code === input.paymentMethod);
   if (!method) throw new AppError(422, "PAYMENT_METHOD_UNAVAILABLE", "This payment method is not currently available.");
   const merchandiseTotal = Math.max(0, resolved.subtotal - resolved.discount);
-  const delivery = await deliveryQuote(input, merchandiseTotal, resolved.lines, session);
+  const delivery = await deliveryQuote("location" in input ? input.location : input.address, merchandiseTotal, resolved.lines, session);
   const charge = paymentCharge(method, Math.max(0, resolved.subtotal - resolved.discount));
   const grandTotal = Math.max(0, resolved.subtotal - resolved.discount + delivery.fee + charge);
   if (grandTotal < (method.minimumAmount ?? 0) || (method.maximumAmount != null && grandTotal > method.maximumAmount)) throw new AppError(422, "PAYMENT_AMOUNT_OUT_OF_RANGE", "The order total is outside this payment method's configured limits.");
@@ -327,13 +417,22 @@ async function quoteFromResolved(resolved: ResolvedCart, input: CheckoutQuoteInp
 }
 
 export async function getCheckoutOptions() {
-  const config = await checkoutConfiguration();
-  return { guestCheckoutEnabled: config.guestCheckoutEnabled, paymentMethods: config.paymentMethods.map(({ code, label, kind, mode, instructions }) => ({ code, label, kind, mode: code === "cash-on-delivery" ? "not-applicable" : (mode ?? "demo"), demo: mode === "demo", ...(instructions ? { instructions } : {}) })) };
+  const [config, rules] = await Promise.all([checkoutConfiguration(), findDeliveryRules()]);
+  return {
+    guestCheckoutEnabled: config.guestCheckoutEnabled,
+    paymentMethods: config.paymentMethods.map(({ code, label, kind, mode, instructions }) => ({ code, label, kind, mode: code === "cash-on-delivery" ? "not-applicable" : (mode ?? "demo"), demo: mode === "demo", ...(instructions ? { instructions } : {}) })),
+    deliveryAreas: checkoutDeliveryAreas.map((area) => ({ area, fee: checkoutAreaRule(area, rules)?.fee ?? null })),
+  };
 }
 
 export async function getCheckoutQuote(owner: CartOwner, input: CheckoutQuoteInput) {
-  const resolved = await resolveCart(await getOrCreateCart(owner));
+  const cart = input.quickOrder ? quickOrderCart(input.quickOrder) : await getOrCreateCart(owner);
+  const resolved = await resolveCart(cart);
   return quoteFromResolved(resolved, input, owner);
+}
+
+function quickOrderCart(item: AddCartItemInput) {
+  return new Cart({ items: [{ product: item.productId, variant: item.variantId, quantity: item.quantity }] });
 }
 
 function orderNumber() {
@@ -364,8 +463,9 @@ export async function placeOrder(owner: CartOwner, input: PlaceOrderInput) {
   let createdOrderId: Types.ObjectId | undefined;
   try {
     await session.withTransaction(async () => {
-      const cart = await getOrCreateCart(owner);
-      const transactionalCart = await Cart.findById(cart._id).select("+guestTokenHash").session(session) as CartDocument | null;
+      const transactionalCart = input.quickOrder
+        ? quickOrderCart(input.quickOrder)
+        : await Cart.findById((await getOrCreateCart(owner))._id).select("+guestTokenHash").session(session);
       if (!transactionalCart) throw new AppError(404, "CART_NOT_FOUND", "Cart was not found.");
       const resolved = await resolveCart(transactionalCart, session);
       const quote = await quoteFromResolved(resolved, input, owner, session);
@@ -388,7 +488,14 @@ export async function placeOrder(owner: CartOwner, input: PlaceOrderInput) {
       const [created] = await Order.create([{
         orderNumber: orderNumber(), ...(owner.customerId ? { customer: owner.customerId } : {}), ...(input.address.email ? { guestEmailSnapshot: input.address.email } : {}),
         items: resolved.lines.map((line) => ({ product: line.productId, ...(line.variantId ? { variant: line.variantId } : {}), productNameSnapshot: line.productName, skuSnapshot: line.sku, variantAttributesSnapshot: line.attributes, ...(line.image ? { imageSnapshot: { url: line.image.url, alt: line.image.alt } } : {}), ...(line.product?.warranty ? { warrantySnapshot: line.product.warranty } : {}), unitPriceSnapshot: line.unitPrice, costPriceSnapshot: line.costPrice, quantity: line.quantity, lineTotal: line.lineTotal })),
-        shippingAddressSnapshot: { recipientName: input.address.name, phone: input.address.phone, line1: input.address.address, ...(input.address.addressLine2 ? { line2: input.address.addressLine2 } : {}), area: quote.delivery.area, district: quote.delivery.district, division: quote.delivery.division, ...(input.address.postalCode ? { postalCode: input.address.postalCode } : {}), countryCode: "BD" },
+        shippingAddressSnapshot: {
+          recipientName: input.address.name, phone: input.address.phone, line1: input.address.address,
+          ...(input.address.addressLine2 ? { line2: input.address.addressLine2 } : {}),
+          ...(quote.delivery.area ? { area: quote.delivery.area } : {}),
+          ...(quote.delivery.district ? { district: quote.delivery.district } : {}),
+          ...(quote.delivery.division ? { division: quote.delivery.division } : {}),
+          ...(input.address.postalCode ? { postalCode: input.address.postalCode } : {}), countryCode: "BD",
+        },
         deliverySnapshot: { rule: quote.delivery.ruleId, ruleName: quote.delivery.ruleName, scope: quote.delivery.scope, locationCode: quote.delivery.locationCode, locationLabel: quote.delivery.locationLabel, ...(quote.delivery.zoneName ? { zoneName: quote.delivery.zoneName } : {}), ...(quote.delivery.totalWeightGrams !== undefined ? { totalWeightGrams: quote.delivery.totalWeightGrams } : {}), baseFee: quote.delivery.baseFee, weightFee: quote.delivery.weightFee, freeDeliveryApplied: quote.delivery.freeDeliveryApplied, fee: quote.delivery.fee, etaMinDays: quote.delivery.etaMinDays, etaMaxDays: quote.delivery.etaMaxDays },
         ...(transactionalCart.coupon ? { coupon: transactionalCart.coupon } : {}), paymentMethodSnapshot: input.paymentMethod,
         paymentConfigurationSnapshot: { title: quote.paymentMethod.label, kind: quote.paymentMethod.kind, mode: quote.paymentMethod.mode },
@@ -399,9 +506,11 @@ export async function placeOrder(owner: CartOwner, input: PlaceOrderInput) {
       createdOrderId = created._id;
       const methodKind = quote.paymentMethod.kind;
       await Payment.create([{ order: created._id, amount: quote.grandTotal, method: methodKind, mode: quote.paymentMethod.mode, ...(input.paymentMethod !== "cash-on-delivery" ? { provider: input.paymentMethod } : {}), status: "pending", verification: "unverified" }], { session });
-      transactionalCart.items.splice(0, transactionalCart.items.length);
-      transactionalCart.set("coupon", null);
-      await transactionalCart.save({ session });
+      if (!input.quickOrder) {
+        transactionalCart.items.splice(0, transactionalCart.items.length);
+        transactionalCart.set("coupon", null);
+        await transactionalCart.save({ session });
+      }
     });
   } catch (error) {
     if (error && typeof error === "object" && "code" in error && error.code === 11000) {

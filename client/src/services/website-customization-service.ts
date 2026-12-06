@@ -1,4 +1,4 @@
-import type { ApiSuccess } from "@tech-commerce/shared";
+import type { ApiSuccess, StoreFooterSettings } from "@tech-commerce/shared";
 
 import { apiClient } from "./api-client";
 
@@ -62,6 +62,8 @@ export interface WebsiteCustomization {
     favicon: WebsiteMedia | null;
   };
   theme: WebsiteThemeSettings | null;
+  contact?: { phone: string | null; whatsappPhone: string | null };
+  footer?: StoreFooterSettings;
   homepage: { sections: WebsiteSection[] };
 }
 

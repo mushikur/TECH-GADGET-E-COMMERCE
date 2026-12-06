@@ -72,7 +72,7 @@ export function AuthPage({ admin = false, mode = "login" }: { admin?: boolean; m
           <div className="mb-7">
             <span className="mb-3 grid size-11 place-items-center rounded-xl bg-primary/10 text-primary"><LockKeyhole className="size-5" /></span>
             <h2 className="type-heading">{title}</h2>
-            <p className="mt-2 text-sm leading-6 text-muted">{mode === "forgot" ? "Enter your email. We’ll send instructions if the account is eligible." : admin ? "Authorized team members only." : "Use your verified account credentials."}</p>
+            <p className="mt-2 text-sm leading-6 text-muted">{mode === "forgot" ? "Enter the email address for your account." : admin ? "Use your administrator email and password." : mode === "register" ? "Enter your details to create an account." : "Use your email address and password."}</p>
           </div>
 
           <form className="grid gap-4" onSubmit={submit} noValidate>
@@ -84,12 +84,13 @@ export function AuthPage({ admin = false, mode = "login" }: { admin?: boolean; m
               <button type="button" className="absolute right-2 top-7 grid size-10 place-items-center rounded-lg text-muted hover:bg-accent/20 hover:text-foreground" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "Hide password" : "Show password"}>{showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</button>
             </div> : null}
             {message ? <p role={scanner === "error" ? "alert" : "status"} className={scanner === "error" ? "text-sm text-error" : "text-sm text-success"}>{message}</p> : null}
-            <Button type="submit" size="lg" disabled={busy} className="mt-1 w-full">{busy ? "Verifying…" : mode === "register" ? "Create secure account" : mode === "forgot" ? "Send recovery instructions" : admin ? "Enter admin console" : "Sign in securely"}</Button>
+            <Button type="submit" size="lg" disabled={busy} className="mt-1 w-full">{busy ? mode === "forgot" ? "Submitting…" : "Please wait…" : mode === "register" ? "Create secure account" : mode === "forgot" ? "Send recovery instructions" : admin ? "Enter admin console" : "Sign in securely"}</Button>
           </form>
 
           <div className="mt-6 flex flex-wrap justify-between gap-3 text-sm">
-            {mode === "login" && !admin ? <Link className="text-muted hover:text-primary" to="/forgot-password">Forgot password?</Link> : <Link className="text-muted hover:text-primary" to={admin ? "/login" : "/login"}>Back to sign in</Link>}
-            {!admin && mode !== "register" ? <Link className="font-semibold text-primary" to="/register">Create account</Link> : null}
+            {mode === "login" && !admin ? <Link className="text-muted hover:text-primary" to="/forgot-password">Forgot password?</Link> : <Link className="text-muted hover:text-primary" to="/login">{admin ? "Customer sign in" : "Back to sign in"}</Link>}
+            {mode === "forgot" ? <Link className="font-semibold text-primary" to="/admin/login">Admin sign in</Link> : null}
+            {mode === "login" && !admin ? <Link className="font-semibold text-primary" to="/register">Create account</Link> : null}
           </div>
         </Card>
       </div>

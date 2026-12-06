@@ -8,6 +8,19 @@ export interface DemoSeedOptions { namespace?: string }
 
 const LEGACY_DEMO_IMAGE_URL = "https://images.unsplash.com/photo-1606220945770-b5b6c2c55bf1?auto=format&fit=crop&w=1200&q=80";
 const taka = (value: number) => value * 100;
+const lifestyleCatalog = [
+  ["door-draft-stopper", "Double-Sided Door Draft Stopper", "home-kitchen", "home", "A slide-on foam door seal that helps block drafts and dust.", 390, 290, 160, 240],
+  ["rotating-makeup-organizer", "Rotating Makeup Organizer", "beauty-care", "organizer", "Clear, tiered storage with rotating access to everyday cosmetics.", 1490, 1190, 710, 780],
+  ["knit-hat-scarf-set", "Knit Hat & Scarf Set", "fashion", "winter", "A matching wine-red knit beanie and scarf.", 990, 690, 370, 350],
+  ["dual-wheel-ab-roller", "Dual-Wheel Ab Roller", "sports-outdoors", "fitness", "A compact ab roller with padded elbow rests and two wheels.", 2490, 1990, 1230, 1650],
+  ["ribbed-carry-on", "Ribbed Carry-On Suitcase", "bags-travel", "travel", "A silver hard-shell suitcase with four spinner wheels and a telescoping handle.", 7990, 6990, 4800, 2700],
+  ["clip-on-car-visor", "Clip-On Car Sun Visor Shade", "car-accessories", "auto", "A tinted clip-on shade with an adjustable hinge.", 1390, 1190, 660, 320],
+  ["canvas-weekender-backpack", "Canvas Weekender Backpack", "bags-travel", "backpack", "A forest-green canvas backpack with brass hardware and external pockets.", 3290, 2790, 1590, 950],
+  ["ceramic-pour-over-set", "Ceramic Pour-Over Coffee Set", "home-kitchen", "coffee", "Ivory ceramic dripper, glass carafe and matching mug.", 2190, 1790, 1090, 980],
+  ["sage-knit-sneakers", "Sage Knit Sneakers", "fashion", "sneaker", "Ivory knit sneakers with sage heel detail for everyday wear.", 2990, 2490, 1480, 710],
+  ["insulated-loop-bottle", "Insulated Loop Bottle", "sports-outdoors", "bottle", "A charcoal insulated stainless-steel bottle with a loop lid.", 1490, 1190, 680, 490],
+  ["daily-care-serum", "Daily Care Serum", "beauty-care", "serum", "A lightweight facial serum in a glass dropper bottle.", 990, 790, 460, 140],
+] as const;
 
 export async function seedDemoProducts(options: DemoSeedOptions = {}) {
   const namespace = (options.namespace ?? "main").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "main";
@@ -37,18 +50,41 @@ export async function seedDemoProducts(options: DemoSeedOptions = {}) {
     ["power-banks", "Power Banks", "Portable power for everyday carry."], ["chargers", "Chargers", "Fast and safe wall charging."],
     ["cables", "Cables", "Durable data and charging cables."], ["keyboards", "Keyboards", "Productivity and mechanical keyboards."],
     ["mice", "Mice", "Precision wireless and gaming mice."], ["gaming-accessories", "Gaming Accessories", "Accessories for modern play."],
+    ["home-kitchen", "Home & Kitchen", "Practical home essentials and kitchen accessories."],
+    ["beauty-care", "Beauty & Personal Care", "Personal care and beauty organizers."],
+    ["fashion", "Fashion & Winterwear", "Seasonal clothing and everyday accessories."],
+    ["sports-outdoors", "Fitness & Outdoors", "Home workouts and on-the-go essentials."],
+    ["bags-travel", "Travel & Luggage", "Bags, carry-ons and travel accessories."],
+    ["car-accessories", "Car Accessories", "Practical accessories for your car."],
   ] as const;
   const brandDefinitions = [
     ["nova-labs", "Nova Labs", "Demo-ready future technology."], ["orion-mobile", "Orion Mobile", "Balanced mobile technology."],
     ["sonicraft", "Sonicraft", "Detailed audio with a refined finish."], ["pulse-tech", "Pulse Tech", "Connected everyday wellness."],
     ["voltedge", "VoltEdge", "Compact power and charging hardware."], ["linklab", "LinkLab", "Reliable connectivity accessories."],
     ["keycraft", "Keycraft", "Purposeful desktop tools."], ["arc-gaming", "Arc Gaming", "Responsive gaming accessories."],
+    ["everyday-collection", "Everyday Collection", "Demo collection for home, travel and personal style."],
   ] as const;
   const categories = new Map<string, Types.ObjectId>();
   for (const [key, name, description] of categoryDefinitions) {
     const slug = `${prefix}${key}`;
     const category = await Category.findOne({ slug }) ?? await Category.create({ name, slug, description, status: "active" });
     categories.set(key, category._id);
+  }
+  const featuredSubcategories = [
+    ["home-kitchen", "home-improvement", "Home Improvement"],
+    ["beauty-care", "makeup-storage", "Makeup Storage"],
+    ["fashion", "winter-accessories", "Winter Accessories"],
+    ["sports-outdoors", "home-fitness", "Home Fitness"],
+    ["bags-travel", "luggage", "Luggage"],
+    ["car-accessories", "interior-accessories", "Interior Accessories"],
+  ] as const;
+  const subcategories = new Map<string, Types.ObjectId>();
+  for (const [department, key, name] of featuredSubcategories) {
+    const slug = `${prefix}${key}`;
+    const parent = categories.get(department);
+    if (!parent) throw new Error(`Missing demo department: ${department}`);
+    const category = await Category.findOne({ slug }) ?? await Category.create({ name, slug, parent, status: "active" });
+    if (String(category.parent) === String(parent)) subcategories.set(department, category._id);
   }
   const brands = new Map<string, Types.ObjectId>();
   for (const [key, name, description] of brandDefinitions) {
@@ -65,6 +101,7 @@ export async function seedDemoProducts(options: DemoSeedOptions = {}) {
     ["voltedge-gan", "charger.webp", "VoltEdge GaN charger"], ["linklab-cable", "cable.webp", "LinkLab braided USB-C cable"],
     ["keycraft-k75", "keyboard.webp", "Keycraft K75 mechanical keyboard"], ["glide-pro", "mouse.webp", "Glide Pro wireless mouse"],
     ["arc-one", "controller.webp", "Arc One wireless controller"],
+    ...lifestyleCatalog.map(([key, name, , photo]) => [key, `${photo}.webp`, name] as const),
   ] as const;
   const media = new Map<string, Types.ObjectId>();
   for (const [key, fileName, alt] of mediaDefinitions) {
@@ -74,7 +111,7 @@ export async function seedDemoProducts(options: DemoSeedOptions = {}) {
     asset ??= await MediaAsset.findOne({ storageProvider: "demo", storageKey: legacyStorageKey });
     if (!asset) {
       asset = await MediaAsset.create({ kind: "image", purpose: "product", storageProvider: "demo", storageKey, publicUrl: publicImageUrl(fileName), mimeType: "image/webp", sizeBytes: 0, width: 1100, height: 1100, alt, status: "ready" });
-    } else {
+    } else if (asset.storageKey === legacyStorageKey || asset.publicUrl !== publicImageUrl(fileName)) {
       // Only assets still owned by the demo provider are upgraded. Admin uploads use
       // another provider/storage key and remain untouched.
       asset.storageKey = storageKey;
@@ -227,7 +264,31 @@ export async function seedDemoProducts(options: DemoSeedOptions = {}) {
     },
   ];
 
-  for (const definition of products) {
+  const lifestyleProducts = lifestyleCatalog.map(([key, name, category, , description, price, salePrice, cost, weight], index) => ({
+    seedKey: `${namespace}:${key}`,
+    sku: `${skuPrefix}-LIFE-${key.toUpperCase()}`,
+    slug: `${prefix}${key}`,
+    name,
+    brand: ref(brands, "everyday-collection"),
+    category: ref(categories, category),
+    ...(index < featuredSubcategories.length && subcategories.has(category) ? { subcategory: subcategories.get(category) } : {}),
+    shortDescription: description,
+    fullDescription: description,
+    images: image(key, name),
+    basePrice: taka(price),
+    salePrice: taka(salePrice),
+    costPrice: taka(cost),
+    weightGrams: weight,
+    stock: 25,
+    hasVariants: false,
+    status: "active" as const,
+    featured: index < featuredSubcategories.length,
+    newArrival: index < featuredSubcategories.length,
+    tags: [category.replaceAll("-", " "), "demo"],
+    variants: [],
+  }));
+
+  for (const definition of [...products, ...lifestyleProducts]) {
     const existing = await Product.findOne({ $or: [{ seedKey: definition.seedKey }, { sku: definition.sku }] }).select("+seedKey");
     if (existing) continue;
     const { variants, ...productData } = definition;
@@ -236,5 +297,5 @@ export async function seedDemoProducts(options: DemoSeedOptions = {}) {
     if (variants.length) await ProductVariant.insertMany(variants.map((item) => ({ ...item, product: product._id })) as Array<Record<string, unknown>>);
     createdProducts += 1;
   }
-  return { createdProducts, totalDefinitions: products.length };
+  return { createdProducts, totalDefinitions: products.length + lifestyleProducts.length };
 }

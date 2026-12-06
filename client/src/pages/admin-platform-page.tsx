@@ -1,9 +1,11 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Banknote, Ban, Box, ChevronDown, ChevronUp, CircleDollarSign, Copy, CreditCard, Eye, FileImage, ImageUp, KeyRound, Link2, MapPinned, PackageCheck, Percent, Plus, ReceiptText, RefreshCw, RotateCcw, Route, Save, Settings2, ShieldCheck, ShoppingCart, TicketPercent, Trash2, TrendingUp, Truck } from "lucide-react";
-import { useState, type CSSProperties, type FormEvent } from "react";
-import { Link } from "react-router";
+import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
+import { Link, useLocation } from "react-router";
 
 import { AdminPageHeader, AdminTable, AdminToolbar, Notice, StatCard } from "@/components/admin/admin-resource-pages";
+import { StoreLogoSettings } from "@/components/admin/store-logo-settings";
+import { StoreContactSettings } from "@/components/admin/store-contact-settings";
 import { EmptyState } from "@/components/states/empty-state";
 import { ErrorState } from "@/components/states/error-state";
 import { LoadingState } from "@/components/states/loading-state";
@@ -16,6 +18,7 @@ import { Pagination } from "@/components/ui/pagination";
 import { PriceDisplay } from "@/components/ui/price-display";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useAuth } from "@/hooks/use-auth";
+import { publishStorefrontCustomization } from "@/lib/storefront-customization-cache";
 import {
   adminPlatformService, type AdminCmsBlock, type AdminCmsItem, type AdminCoupon, type AdminCustomer, type AdminMedia, type AdminOrder, type AdminPalette, type AdminReview, type AdminSettings, type AdminTheme, type AnalyticsMetrics, type AnalyticsProduct, type MediaPurpose,
 } from "@/services/admin-platform-service";
@@ -24,7 +27,7 @@ import { getErrorMessage } from "@/utils/get-error-message";
 
 export type AdminPlatformKind = "orders" | "customers" | "payments" | "coupons" | "reviews" | "media" | "homepage" | "theme" | "analytics" | "settings";
 const descriptions: Record<AdminPlatformKind, [string, string, string]> = {
-  orders: ["Order operations", "Orders", "Manage fulfilment status without changing immutable checkout snapshots."],
+  orders: ["Order operations", "Orders", "Find orders, update their status, and arrange delivery."],
   customers: ["Customer care", "Customers", "Search customer accounts, review contact state, and disable access safely."],
   payments: ["Money operations", "Payments", "Monitor server-verified payment state and provider mode without exposing credentials."],
   coupons: ["Promotions", "Coupons", "Create, edit, enable, and safely retire reusable promotion codes."],
@@ -33,7 +36,7 @@ const descriptions: Record<AdminPlatformKind, [string, string, string]> = {
   homepage: ["Storefront CMS", "Homepage", "Publish banners and homepage sections without changing storefront code."],
   theme: ["Brand system", "Theme", "Control the storefront palette, shape, typography, and preferred appearance."],
   analytics: ["Financial intelligence", "Sales & profit", "Server-calculated revenue, cost, profit, and product performance from immutable order snapshots."],
-  settings: ["Platform control", "Settings", "Manage site identity and open specialized delivery, payment, and courier controls."],
+  settings: ["Platform control", "Settings", "Change your store name, logo, contact details, delivery charges, and payment options."],
 };
 
 function PageState({ query, children }: { query: { isLoading: boolean; isError: boolean; error: unknown; refetch: () => unknown }; children: React.ReactNode }) {
@@ -142,7 +145,7 @@ function CmsForm({ item, media, close, saved }: { item?: AdminCmsBlock; media: A
   };
   const imageMedia = media.filter((asset) => asset.kind === "image" && asset.status === "ready" && asset.publicUrl);
   return <form className="grid gap-5" onSubmit={submit}>{error ? <Notice tone="error">{error}</Notice> : null}
-    <div className="grid gap-4 sm:grid-cols-2"><Input label="Section key" name="sectionKey" pattern="[a-z0-9]+(?:-[a-z0-9]+)*" defaultValue={item?.sectionKey} placeholder="featured-gadgets" required /><Select label="Section type" name="sectionType" value={sectionType} onChange={(event) => setSectionType(event.target.value as typeof sectionType)}><option value="hero">Hero</option><option value="banner">Banner</option><option value="product-section">Product section</option><option value="category-section">Category section</option><option value="brand-section">Brand section</option><option value="promotion">Promotion</option><option value="cta">CTA</option><option value="testimonials">Testimonials</option><option value="trust">Trust section</option><option value="newsletter">Newsletter</option></Select></div>
+    <div className="grid gap-4 sm:grid-cols-2"><Input label="Section key" name="sectionKey" pattern="[a-z0-9]+(?:-[a-z0-9]+)*" defaultValue={item?.sectionKey} placeholder="featured-gadgets" required /><Select label="Section type" name="sectionType" value={sectionType} onChange={(event) => setSectionType(event.target.value as typeof sectionType)}><option value="hero">Hero</option><option value="banner">Banner</option><option value="product-section">Product section</option><option value="category-section">Category section</option><option value="brand-section">Brand section</option><option value="promotion">Promotion</option><option value="cta">CTA</option><option value="testimonials">Testimonials</option><option value="trust">Trust section</option>{item?.sectionType === "newsletter" ? <option value="newsletter">Newsletter (legacy)</option> : null}</Select></div>
     <div className="grid gap-4 sm:grid-cols-2"><Select label="Image" name="media" defaultValue={item?.media ?? ""}><option value="">No image</option>{imageMedia.map((asset) => <option key={asset.id} value={asset.id}>{asset.alt ?? asset.storageKey}</option>)}</Select>{sectionType === "product-section" ? <Select label="Product source" name="selectionSource" defaultValue={item?.selection?.source ?? "featured"}><option value="featured">Featured</option><option value="new-arrival">New arrivals</option><option value="bestseller">Best sellers</option><option value="trending">Trending</option><option value="flash">Flash deals</option><option value="accessories">Accessories</option></Select> : <div />}</div>
     <div className="grid gap-5 rounded-card border border-line p-4 lg:grid-cols-2"><fieldset className="grid gap-3"><legend className="mb-2 font-black">English</legend><Input label="Eyebrow" name="enEyebrow" defaultValue={item?.translations?.en.eyebrow} /><Input label="Title" name="enTitle" defaultValue={item?.translations?.en.title} required /><Textarea label="Description" name="enDescription" defaultValue={item?.translations?.en.description} /><Input label="CTA label" name="enCta" defaultValue={item?.translations?.en.ctaLabel} /></fieldset><fieldset className="grid gap-3"><legend className="mb-2 font-black">বাংলা</legend><Input label="ছোট শিরোনাম" name="bnEyebrow" defaultValue={item?.translations?.bn.eyebrow} /><Input label="শিরোনাম" name="bnTitle" defaultValue={item?.translations?.bn.title} required /><Textarea label="বিবরণ" name="bnDescription" defaultValue={item?.translations?.bn.description} /><Input label="বাটনের লেখা" name="bnCta" defaultValue={item?.translations?.bn.ctaLabel} /></fieldset></div>
     <Input label="CTA URL" name="ctaHref" defaultValue={item?.ctaHref} placeholder="/shop or https://example.com" hint="Only internal paths and HTTPS URLs are accepted." />
@@ -184,10 +187,10 @@ function UploadMediaForm({ replace, close, saved }: { replace?: AdminMedia; clos
 }
 
 function AssignMediaForm({ item, close, saved }: { item: AdminMedia; close: () => void; saved: (message: string) => void }) {
-  const [targetType, setTargetType] = useState<"product-gallery" | "brand-logo" | "category-image" | "homepage-media" | "site-logo" | "favicon">("product-gallery"); const [error, setError] = useState("");
-  const needsId = !["site-logo", "favicon"].includes(targetType);
+  const [targetType, setTargetType] = useState<"product-gallery" | "brand-logo" | "category-image" | "homepage-media" | "favicon">("product-gallery"); const [error, setError] = useState("");
+  const needsId = targetType !== "favicon";
   const submit = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const data = new FormData(event.currentTarget); try { await adminPlatformService.assignMedia(item.id, { targetType, ...(needsId ? { targetId: String(data.get("targetId")) } : {}) }); saved(`Assigned ${item.alt ?? "media"} as ${targetType.replaceAll("-", " ")}.`); close(); } catch (reason) { setError(getErrorMessage(reason)); } };
-  return <form className="grid gap-4" onSubmit={submit}>{error ? <Notice tone="error">{error}</Notice> : null}<Select label="Assign as" value={targetType} onChange={(event) => setTargetType(event.target.value as typeof targetType)}><option value="product-gallery">Product gallery image</option><option value="brand-logo">Brand logo</option><option value="category-image">Category image</option><option value="homepage-media">Homepage section media</option><option value="site-logo">Website logo</option><option value="favicon">Favicon</option></Select>{needsId ? <Input label="Target record ID" name="targetId" pattern="[0-9a-fA-F]{24}" hint="Product, Brand, Category, or Homepage section ObjectId" required /> : <Notice>This updates the global website identity immediately.</Notice>}<Button type="submit"><Link2 className="size-4" />Assign media</Button></form>;
+  return <form className="grid gap-4" onSubmit={submit}>{error ? <Notice tone="error">{error}</Notice> : null}<Select label="Assign as" value={targetType} onChange={(event) => setTargetType(event.target.value as typeof targetType)}><option value="product-gallery">Product gallery image</option><option value="brand-logo">Brand logo</option><option value="category-image">Category image</option><option value="homepage-media">Homepage section media</option><option value="favicon">Favicon</option></Select>{needsId ? <Input label="Target record ID" name="targetId" pattern="[0-9a-fA-F]{24}" hint="Product, Brand, Category, or Homepage section ObjectId" required /> : <Notice>This updates the global website identity immediately.</Notice>}<Button type="submit"><Link2 className="size-4" />Assign media</Button></form>;
 }
 
 function MediaPage() {
@@ -208,21 +211,50 @@ const lightDefaults: Required<AdminPalette> = { primary: "#bd4d28", primaryForeg
 const darkDefaults: Required<AdminPalette> = { primary: "#f19b72", primaryForeground: "#211c1a", secondary: "#e9e5df", secondaryForeground: "#242528", accent: "#754934", background: "#191a1c", surface: "#232426", surfaceRaised: "#2b2c2f", text: "#f5f2ee", mutedText: "#b9b7b3", border: "#454548", success: "#87d6ae", warning: "#f0ba77", error: "#f49ca1" };
 const paletteFields = Object.keys(lightDefaults) as Array<keyof Required<AdminPalette>>;
 
-function ThemeEditor({ settings, media, saved }: { settings: AdminSettings; media: AdminMedia[]; saved: () => Promise<unknown> }) {
+function ThemeEditor({ settings, media }: { settings: AdminSettings; media: AdminMedia[] }) {
   const queryClient = useQueryClient(); const [message, setMessage] = useState(""); const [previewMode, setPreviewMode] = useState<"light" | "dark">("light");
-  const [brand, setBrand] = useState({ siteName: settings.siteName, logo: settings.logo ?? "", favicon: settings.favicon ?? "", defaultLocale: settings.defaultLocale });
+  const currentBrand = { siteName: settings.siteName, favicon: settings.favicon ?? "", defaultLocale: settings.defaultLocale };
+  const [brandEdits, setBrand] = useState<Partial<typeof currentBrand>>({});
+  const brand = { ...currentBrand, ...brandEdits };
   const [theme, setTheme] = useState<Required<Pick<AdminTheme, "mode" | "buttonStyle" | "radiusPx" | "fontKey">> & { light: Required<AdminPalette>; dark: Required<AdminPalette> }>({ mode: settings.theme?.mode ?? "system", buttonStyle: settings.theme?.buttonStyle ?? "rounded", radiusPx: settings.theme?.radiusPx ?? 16, fontKey: settings.theme?.fontKey ?? "inter", light: { ...lightDefaults, ...settings.theme?.light }, dark: { ...darkDefaults, ...settings.theme?.dark } });
   const updatePalette = (mode: "light" | "dark", key: keyof AdminPalette, value: string) => setTheme((current) => ({ ...current, [mode]: { ...current[mode], [key]: value } }));
-  const submit = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); setMessage(""); try { await Promise.all([adminPlatformService.updateSettings({ siteName: brand.siteName, logo: brand.logo || null, favicon: brand.favicon || null, defaultLocale: brand.defaultLocale }), adminPlatformService.updateTheme(theme)]); setMessage("Brand and theme published. The storefront will refresh from these safe tokens."); await saved(); await queryClient.invalidateQueries({ queryKey: ["storefront-config"] }); } catch (error) { setMessage(getErrorMessage(error)); } };
+  const [publishing, setPublishing] = useState(false);
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setMessage("");
+    setPublishing(true);
+    let changed = false;
+    try {
+      const updatedTheme = await adminPlatformService.updateTheme(theme);
+      queryClient.setQueryData(["admin-platform", "settings"], updatedTheme);
+      changed = true;
+      if (Object.keys(brandEdits).length) {
+        const { favicon, ...identity } = brandEdits;
+        const updated = await adminPlatformService.updateSettings({
+          ...identity,
+          ...(favicon !== undefined ? { favicon: favicon || null } : {}),
+        });
+        queryClient.setQueryData(["admin-platform", "settings"], updated);
+        setBrand({});
+      }
+      setMessage("Brand and theme published.");
+    } catch (error) {
+      setMessage(getErrorMessage(error));
+    } finally {
+      if (changed) await publishStorefrontCustomization(queryClient);
+      setPublishing(false);
+    }
+  };
   const colors = theme[previewMode];
   const previewStyle: CSSProperties = { background: colors.background, color: colors.text, borderColor: colors.border, borderRadius: `${theme.radiusPx}px`, fontFamily: theme.fontKey === "bangla-friendly" ? '"Hind Siliguri", "Noto Sans Bengali", sans-serif' : theme.fontKey === "system" ? '"Segoe UI", system-ui, sans-serif' : '"Inter", sans-serif' };
   const readyImages = media.filter((asset) => asset.kind === "image" && asset.status === "ready" && asset.publicUrl);
+  const logoUrl = readyImages.find((asset) => asset.id === settings.logo)?.publicUrl;
   return <form className="grid gap-6" onSubmit={submit}>{message ? <Notice>{message}</Notice> : null}
-    <Card className="p-5 sm:p-7"><h2 className="text-lg font-black">Brand identity</h2><p className="mt-1 text-sm text-muted">These values appear throughout the public storefront without a code change.</p><div className="mt-5 grid gap-4 sm:grid-cols-2"><Input label="Brand name" value={brand.siteName} onChange={(event) => setBrand((current) => ({ ...current, siteName: event.target.value }))} required /><Select label="Default language" value={brand.defaultLocale} onChange={(event) => setBrand((current) => ({ ...current, defaultLocale: event.target.value as "en" | "bn" }))}><option value="en">English</option><option value="bn">বাংলা</option></Select><Select label="Logo" value={brand.logo} onChange={(event) => setBrand((current) => ({ ...current, logo: event.target.value }))}><option value="">Text logo</option>{readyImages.map((asset) => <option key={asset.id} value={asset.id}>{asset.alt ?? asset.storageKey}</option>)}</Select><Select label="Favicon" value={brand.favicon} onChange={(event) => setBrand((current) => ({ ...current, favicon: event.target.value }))}><option value="">Default favicon</option>{readyImages.map((asset) => <option key={asset.id} value={asset.id}>{asset.alt ?? asset.storageKey}</option>)}</Select></div></Card>
+    <Card className="p-5 sm:p-7"><h2 className="text-lg font-black">Brand identity</h2><p className="mt-1 text-sm text-muted">These values appear throughout the public storefront without a code change.</p><div className="mt-5 grid gap-4 sm:grid-cols-2"><Input label="Brand name" value={brand.siteName} onChange={(event) => setBrand((current) => ({ ...current, siteName: event.target.value }))} required /><Select label="Default language" value={brand.defaultLocale} onChange={(event) => setBrand((current) => ({ ...current, defaultLocale: event.target.value as "en" | "bn" }))}><option value="en">English</option><option value="bn">বাংলা</option></Select><Link className="self-center text-sm font-semibold text-primary underline" to="/admin/settings#store-logo">Edit store logo</Link><Select label="Favicon" value={brand.favicon} onChange={(event) => setBrand((current) => ({ ...current, favicon: event.target.value }))}><option value="">Default favicon</option>{readyImages.map((asset) => <option key={asset.id} value={asset.id}>{asset.alt ?? asset.storageKey}</option>)}</Select></div></Card>
     <Card className="p-5 sm:p-7"><h2 className="text-lg font-black">Shape and typography</h2><div className="mt-5 grid gap-4 sm:grid-cols-2"><Select label="Appearance" value={theme.mode} onChange={(event) => setTheme((current) => ({ ...current, mode: event.target.value as AdminTheme["mode"] ?? "system" }))}><option value="system">Follow device</option><option value="light">Light</option><option value="dark">Dark</option></Select><Select label="Button style" value={theme.buttonStyle} onChange={(event) => setTheme((current) => ({ ...current, buttonStyle: event.target.value as typeof current.buttonStyle }))}><option value="soft">Soft</option><option value="rounded">Rounded</option><option value="pill">Pill</option></Select><Select label="Font" value={theme.fontKey} onChange={(event) => setTheme((current) => ({ ...current, fontKey: event.target.value as typeof current.fontKey }))}><option value="inter">Inter</option><option value="system">System</option><option value="bangla-friendly">Bangla friendly</option></Select><Input label="Corner radius (px)" type="number" min="0" max="32" value={theme.radiusPx} onChange={(event) => setTheme((current) => ({ ...current, radiusPx: Number(event.target.value) }))} /></div></Card>
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_24rem]"><Card className="p-5 sm:p-7"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-black">Color tokens</h2><p className="mt-1 text-sm text-muted">Only validated hex colors become CSS variables.</p></div><div className="flex rounded-xl border border-line p-1"><Button type="button" size="sm" variant={previewMode === "light" ? "primary" : "ghost"} onClick={() => setPreviewMode("light")}>Light</Button><Button type="button" size="sm" variant={previewMode === "dark" ? "primary" : "ghost"} onClick={() => setPreviewMode("dark")}>Dark</Button></div></div><div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{paletteFields.map((key) => <Input key={`${previewMode}-${key}`} label={key.replace(/([A-Z])/g, " $1")} type="color" value={theme[previewMode][key]} onChange={(event) => updatePalette(previewMode, key, event.target.value)} />)}</div></Card>
-      <div className="xl:sticky xl:top-24 xl:self-start"><div className="mb-2 flex items-center gap-2 text-sm font-black"><Eye className="size-4" />Safe live preview</div><div className="overflow-hidden border p-5 shadow-soft" style={previewStyle}><div className="flex items-center gap-3"><span className="grid size-10 place-items-center font-black" style={{ background: colors.secondary, color: colors.secondaryForeground, borderRadius: `${Math.max(4, theme.radiusPx * 0.75)}px` }}>{brand.siteName.charAt(0).toUpperCase()}</span><strong>{brand.siteName}</strong></div><div className="mt-8 rounded-xl border p-4" style={{ background: colors.surface, borderColor: colors.border }}><span className="text-xs font-black uppercase tracking-widest" style={{ color: colors.primary }}>Premium technology</span><h3 className="mt-2 text-2xl font-black">Future-ready products</h3><p className="mt-2 text-sm" style={{ color: colors.mutedText }}>প্রিমিয়াম প্রযুক্তি, আপনার পছন্দমতো।</p><button type="button" className="mt-5 px-4 py-2 text-sm font-black" style={{ background: colors.primary, color: colors.primaryForeground, borderRadius: theme.buttonStyle === "pill" ? "999px" : theme.buttonStyle === "soft" ? `${Math.max(4, theme.radiusPx * 0.6)}px` : `${theme.radiusPx}px` }}>Shop now</button></div></div></div></div>
-    <Button type="submit" size="lg" className="w-fit"><Save className="size-4" />Publish customization</Button>
+      <div className="xl:sticky xl:top-24 xl:self-start"><div className="mb-2 flex items-center gap-2 text-sm font-black"><Eye className="size-4" />Safe live preview</div><div className="overflow-hidden border p-5 shadow-soft" style={previewStyle}><div className="flex items-center gap-3">{logoUrl ? <img src={logoUrl} alt="" className="h-10 w-auto max-w-24 object-contain" /> : null}<strong>{brand.siteName}</strong></div><div className="mt-8 rounded-xl border p-4" style={{ background: colors.surface, borderColor: colors.border }}><span className="text-xs font-black uppercase tracking-widest" style={{ color: colors.primary }}>Premium technology</span><h3 className="mt-2 text-2xl font-black">Future-ready products</h3><p className="mt-2 text-sm" style={{ color: colors.mutedText }}>প্রিমিয়াম প্রযুক্তি, আপনার পছন্দমতো।</p><button type="button" className="mt-5 px-4 py-2 text-sm font-black" style={{ background: colors.primary, color: colors.primaryForeground, borderRadius: theme.buttonStyle === "pill" ? "999px" : theme.buttonStyle === "soft" ? `${Math.max(4, theme.radiusPx * 0.6)}px` : `${theme.radiusPx}px` }}>Shop now</button></div></div></div></div>
+    <Button type="submit" size="lg" className="w-fit" disabled={publishing}><Save className="size-4" />{publishing ? "Publishing…" : "Publish customization"}</Button>
   </form>;
 }
 
@@ -231,7 +263,7 @@ function ThemePage() {
   const media = useQuery({ queryKey: ["admin-platform", "media", "theme"], queryFn: () => adminPlatformService.media({ limit: 100, status: "ready" }) });
   if (settings.isLoading || media.isLoading) return <LoadingState />;
   if (settings.isError || media.isError || !settings.data) return <ErrorState message={getErrorMessage(settings.error ?? media.error)} onRetry={() => { void settings.refetch(); void media.refetch(); }} />;
-  return <ThemeEditor settings={settings.data} media={media.data?.items ?? []} saved={() => settings.refetch()} />;
+  return <ThemeEditor settings={settings.data} media={media.data?.items ?? []} />;
 }
 
 const comparisonText = (change: number | null) => change == null ? "No prior baseline" : `${change > 0 ? "+" : ""}${change}% vs previous period`;
@@ -284,12 +316,38 @@ function AnalyticsPage() {
 }
 
 function SettingsPage() {
+  const { hash } = useLocation();
   const { user } = useAuth();
+  const queryClient = useQueryClient();
   const [message, setMessage] = useState("");
   const [credentialMessage, setCredentialMessage] = useState("");
   const [savingCredentials, setSavingCredentials] = useState(false);
   const result = useQuery({ queryKey: ["admin-platform", "settings"], queryFn: adminPlatformService.settings });
-  const submit = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); const data = new FormData(event.currentTarget); try { await adminPlatformService.updateSettings({ siteName: String(data.get("siteName")), supportEmail: String(data.get("supportEmail")), defaultLocale: String(data.get("defaultLocale")) as "en" | "bn" }); setMessage("General settings saved."); await result.refetch(); } catch (error) { setMessage(getErrorMessage(error)); } };
+  const [savingIdentity, setSavingIdentity] = useState(false);
+  useEffect(() => {
+    if (result.isSuccess && hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: "start" });
+  }, [hash, result.isSuccess]);
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (savingIdentity) return;
+    const data = new FormData(event.currentTarget);
+    setMessage("");
+    setSavingIdentity(true);
+    try {
+      const updated = await adminPlatformService.updateSettings({
+        siteName: String(data.get("siteName")),
+        supportEmail: String(data.get("supportEmail") ?? "").trim() || null,
+        defaultLocale: String(data.get("defaultLocale")) as "en" | "bn",
+      });
+      queryClient.setQueryData(["admin-platform", "settings"], updated);
+      await publishStorefrontCustomization(queryClient);
+      setMessage("Store identity saved.");
+    } catch (error) {
+      setMessage(getErrorMessage(error));
+    } finally {
+      setSavingIdentity(false);
+    }
+  };
   const changeCredentials = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); setCredentialMessage("");
     const form = event.currentTarget; const data = new FormData(form);
@@ -306,7 +364,7 @@ function SettingsPage() {
     } catch (error) { setCredentialMessage(getErrorMessage(error)); }
     finally { setSavingCredentials(false); }
   };
-  return <PageState query={result}>{result.data ? <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]"><div className="grid content-start gap-6"><Card className="p-5 sm:p-7">{message ? <Notice>{message}</Notice> : null}<h2 className="text-lg font-black">Store identity</h2><form className="mt-5 grid gap-4" onSubmit={submit}><Input label="Site name" name="siteName" defaultValue={result.data.siteName} required /><Input label="Support email" name="supportEmail" type="email" defaultValue={result.data.supportEmail} /><Select label="Default language" name="defaultLocale" defaultValue={result.data.defaultLocale}><option value="en">English</option><option value="bn">বাংলা</option></Select><Input label="Currency" value={result.data.currency} disabled /><Button type="submit"><Save className="size-4" />Save identity</Button></form></Card><Card className="p-5 sm:p-7"><div className="flex items-start gap-3"><span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent/25 text-primary"><KeyRound className="size-5" /></span><div><h2 className="text-lg font-black">Admin login credentials</h2><p className="mt-1 text-xs leading-5 text-muted">Change the email used as your admin username, your password, or both. Your current password is always required.</p></div></div>{credentialMessage ? <div className="mt-5"><Notice>{credentialMessage}</Notice></div> : null}<form className="mt-5 grid gap-4" onSubmit={changeCredentials}><Input label="Admin email (username)" name="email" type="email" defaultValue={user?.email ?? ""} autoComplete="username" required /><Input label="Current password" name="currentPassword" type="password" autoComplete="current-password" required /><div className="grid gap-4 sm:grid-cols-2"><Input label="New password" name="newPassword" type="password" autoComplete="new-password" minLength={10} hint="Leave blank to keep the current password." /><Input label="Confirm new password" name="confirmPassword" type="password" autoComplete="new-password" minLength={10} /></div><div className="rounded-xl border border-warning/25 bg-warning/10 p-3 text-xs leading-5 text-muted"><strong className="text-warning">Security:</strong> saving changes signs out every admin session. Sign in again using the new credentials.</div><Button type="submit" disabled={savingCredentials}><KeyRound className="size-4" />{savingCredentials ? "Updating…" : "Update admin credentials"}</Button></form></Card></div><div className="grid content-start gap-3">{[{ to: "/admin/settings/delivery", title: "Delivery rules", text: "Zones, locations, weights and free-delivery thresholds", icon: MapPinned }, { to: "/admin/settings/checkout", title: "Payment methods", text: "COD, wallet and gateway availability and charges", icon: CreditCard }, { to: "/admin/settings/couriers", title: "Courier providers", text: "Protected credentials, modes and tracking adapters", icon: Route }, { to: "/admin/theme", title: "Theme system", text: "Brand tokens, radius, fonts and appearance", icon: ShieldCheck }].map(({ to, title, text, icon: Icon }) => <Link to={to} key={to} className="rounded-card border border-line bg-surface p-4 shadow-soft transition hover:-translate-y-0.5 hover:shadow-lift"><span className="grid size-10 place-items-center rounded-xl bg-accent/25 text-primary"><Icon className="size-5" /></span><h3 className="mt-3 font-black">{title}</h3><p className="mt-1 text-xs leading-5 text-muted">{text}</p></Link>)}</div></div> : null}</PageState>;
+  return <PageState query={result}>{result.data ? <><nav aria-label="Find a setting" className="mb-5 flex flex-wrap gap-2">{[["store-identity", "Name & language"], ["store-logo", "Store logo"], ["store-contact", "Contact & social links"], ["admin-sign-in", "Change login"]].map(([id, label]) => <Button key={id} asChild size="sm" variant="outline"><Link to={`#${id}`}>{label}</Link></Button>)}</nav><div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]"><div className="grid content-start gap-6"><Card id="store-identity" className="scroll-mt-24 p-5 sm:p-7">{message ? <Notice>{message}</Notice> : null}<h2 className="text-lg font-black">Store identity</h2><form className="mt-5 grid gap-4" onSubmit={submit}><Input label="Site name" name="siteName" maxLength={120} defaultValue={result.data.siteName} required /><Input label="Support email" name="supportEmail" type="email" defaultValue={result.data.supportEmail ?? ""} /><Select label="Default language" name="defaultLocale" defaultValue={result.data.defaultLocale}><option value="en">English</option><option value="bn">বাংলা</option></Select><Input label="Currency" value={result.data.currency} disabled /><Button type="submit" disabled={savingIdentity}><Save className="size-4" />{savingIdentity ? "Saving…" : "Save identity"}</Button></form></Card><StoreLogoSettings siteName={result.data.siteName} logoId={result.data.logo} /><StoreContactSettings settings={result.data} /><Card id="admin-sign-in" className="scroll-mt-24 p-5 sm:p-7"><div className="flex items-start gap-3"><span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent/25 text-primary"><KeyRound className="size-5" /></span><div><h2 className="text-lg font-black">Admin login credentials</h2><p className="mt-1 text-xs leading-5 text-muted">Change the email used as your admin username, your password, or both. Your current password is always required.</p></div></div>{credentialMessage ? <div className="mt-5"><Notice>{credentialMessage}</Notice></div> : null}<form className="mt-5 grid gap-4" onSubmit={changeCredentials}><Input label="Admin email (username)" name="email" type="email" defaultValue={user?.email ?? ""} autoComplete="username" required /><Input label="Current password" name="currentPassword" type="password" autoComplete="current-password" required /><div className="grid gap-4 sm:grid-cols-2"><Input label="New password" name="newPassword" type="password" autoComplete="new-password" minLength={10} hint="Leave blank to keep the current password." /><Input label="Confirm new password" name="confirmPassword" type="password" autoComplete="new-password" minLength={10} /></div><div className="rounded-xl border border-warning/25 bg-warning/10 p-3 text-xs leading-5 text-muted"><strong className="text-warning">Security:</strong> saving changes signs out every admin session. Sign in again using the new credentials.</div><Button type="submit" disabled={savingCredentials}><KeyRound className="size-4" />{savingCredentials ? "Updating…" : "Update admin credentials"}</Button></form></Card></div><div className="grid content-start gap-3">{[{ to: "/admin/settings/delivery", title: "Delivery charges", text: "Set inside and outside Dhaka rates", icon: MapPinned }, { to: "/admin/settings/checkout", title: "Payment methods", text: "COD, wallet and gateway availability and charges", icon: CreditCard }, { to: "/admin/settings/couriers", title: "Courier providers", text: "Protected credentials, modes and tracking adapters", icon: Route }, { to: "/admin/theme", title: "Theme system", text: "Brand tokens, radius, fonts and appearance", icon: ShieldCheck }].map(({ to, title, text, icon: Icon }) => <Link to={to} key={to} className="rounded-card border border-line bg-surface p-4 shadow-soft transition hover:-translate-y-0.5 hover:shadow-lift"><span className="grid size-10 place-items-center rounded-xl bg-accent/25 text-primary"><Icon className="size-5" /></span><h3 className="mt-3 font-black">{title}</h3><p className="mt-1 text-xs leading-5 text-muted">{text}</p></Link>)}</div></div></> : null}</PageState>;
 }
 
 export function AdminPlatformPage({ kind }: { kind: AdminPlatformKind }) {

@@ -1,14 +1,15 @@
 import * as CheckboxPrimitive from "@radix-ui/react-checkbox";
 import * as RadioPrimitive from "@radix-ui/react-radio-group";
 import { Check, ChevronDown } from "lucide-react";
-import { forwardRef, type InputHTMLAttributes, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { forwardRef, useId, type InputHTMLAttributes, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 
 import { cn } from "@/lib/cn";
 
 interface FieldProps { label: string; hint?: string | undefined; error?: string | undefined; }
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & FieldProps>(function Input({ label, hint, error, id, className, ...props }, ref) {
-  const fieldId = id ?? label.toLowerCase().replace(/\W+/g, "-");
+  const generatedId = useId();
+  const fieldId = id ?? generatedId;
   return <label className="grid gap-1.5 text-sm font-medium text-foreground" htmlFor={fieldId}>
     {label}
     <input ref={ref} id={fieldId} aria-invalid={Boolean(error)} aria-describedby={error || hint ? `${fieldId}-help` : undefined} className={cn("theme-control min-h-11 w-full min-w-0 px-3.5 font-normal placeholder:text-muted/70", className)} {...props} />
@@ -17,7 +18,8 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
 });
 
 export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSelectElement> & FieldProps>(function Select({ label, hint, error, id, className, children, ...props }, ref) {
-  const fieldId = id ?? label.toLowerCase().replace(/\W+/g, "-");
+  const generatedId = useId();
+  const fieldId = id ?? generatedId;
   return <label className="grid gap-1.5 text-sm font-medium text-foreground" htmlFor={fieldId}>
     {label}
     <span className="relative block">
@@ -29,7 +31,8 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
 });
 
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement> & FieldProps>(function Textarea({ label, hint, error, id, className, ...props }, ref) {
-  const fieldId = id ?? label.toLowerCase().replace(/\W+/g, "-");
+  const generatedId = useId();
+  const fieldId = id ?? generatedId;
   return <label className="grid gap-1.5 text-sm font-medium text-foreground" htmlFor={fieldId}>
     {label}
     <textarea ref={ref} id={fieldId} aria-invalid={Boolean(error)} aria-describedby={error || hint ? `${fieldId}-help` : undefined} className={cn("theme-control min-h-28 w-full min-w-0 resize-y px-3.5 py-3 font-normal placeholder:text-muted/70", className)} {...props} />

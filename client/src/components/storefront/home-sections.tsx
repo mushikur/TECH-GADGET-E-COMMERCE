@@ -1,5 +1,5 @@
-import { useState, type ElementType, type FormEvent, type ReactNode } from "react";
-import { ArrowRight, BatteryCharging, Box, Cable, CheckCircle2, Cpu, Headphones, Laptop, Mail, MessageCircleMore, PackageCheck, ShieldCheck, Smartphone, Sparkles, Star, Truck, Watch, Zap } from "lucide-react";
+import type { ElementType, ReactNode } from "react";
+import { ArrowRight, Box, CheckCircle2, Headphones, MessageCircleMore, PackageCheck, ShieldCheck, Star, Truck, Zap } from "lucide-react";
 import { motion, useReducedMotion } from "framer-motion";
 import { Link } from "react-router";
 
@@ -7,17 +7,16 @@ import { ErrorState } from "@/components/states/error-state";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ProductCard } from "@/components/ui/product-card";
+import { useLocale } from "@/contexts/locale-context";
 import { PriceDisplay } from "@/components/ui/price-display";
 import { Skeleton } from "@/components/ui/skeleton";
+import { cn } from "@/lib/cn";
 import { motionPresets, motionTransition } from "@/motion/presets";
 import type { StorefrontProduct } from "@/services/storefront-service";
 import type { HomeInfoItem } from "@/i18n/home-content";
 
 export interface StorefrontCopy {
   viewAll: string;
-  quickAddFeedback: string;
-  wishlistAdded: string;
-  wishlistRemoved: string;
   retry: string;
   loading: string;
 }
@@ -25,6 +24,7 @@ export interface StorefrontCopy {
 export interface StorefrontNavItem {
   id?: string;
   name: string;
+  slug?: string;
 }
 
 export function RevealSection({ children, className = "", id }: { children: ReactNode; className?: string; id?: string }) {
@@ -38,42 +38,73 @@ export function SectionHeading({ eyebrow, title, body, action }: { eyebrow: stri
   </div>;
 }
 
-export function ProductRail({ id, eyebrow, title, body, products, loading, error, errorMessage, onRetry, wishlisted, added, onWishlist, onQuickAdd, copy, viewAllHref }: {
+const collectionGrid = "grid grid-cols-2 gap-2.5 sm:gap-4 md:grid-cols-3 lg:grid-cols-4";
+
+export function ProductRail({ id, eyebrow, title, body, products, loading, error, errorMessage, onRetry, wishlisted, added, onWishlist, onQuickAdd, onOrderNow, orderLabel, copy, viewAllHref, catalogGrid = false }: {
   id?: string; eyebrow: string; title: string; body?: string; products: StorefrontProduct[]; loading?: boolean; error?: boolean; errorMessage?: string; onRetry?: () => void;
   wishlisted: Set<string>; added: Set<string>; onWishlist: (product: StorefrontProduct) => void; onQuickAdd: (product: StorefrontProduct) => void; copy: StorefrontCopy; viewAllHref?: string;
+  onOrderNow?: (product: StorefrontProduct) => void;
+  orderLabel?: string;
+  catalogGrid?: boolean;
 }) {
-  return <RevealSection {...(id ? { id } : {})} className="page-container py-12 sm:py-16 lg:py-20">
+  const { locale } = useLocale();
+  return <RevealSection {...(id ? { id } : {})} className={cn("page-container scroll-mt-36", catalogGrid ? "py-5 sm:py-8" : "py-8 sm:py-12")}>
     <SectionHeading eyebrow={eyebrow} title={title} {...(body ? { body } : {})} {...(viewAllHref ? { action: <Button asChild variant="ghost" size="sm" className="w-fit"><Link to={viewAllHref}>{copy.viewAll}<ArrowRight className="size-4" /></Link></Button> } : {})} />
-    {loading ? <ProductRailSkeleton label={copy.loading} /> : null}
+    {loading ? <ProductRailSkeleton label={copy.loading} catalogGrid={catalogGrid} /> : null}
     {error && onRetry ? <ErrorState message={errorMessage ?? "The collection could not be loaded right now."} onRetry={onRetry} retryLabel={copy.retry} /> : null}
     {!loading && !error && products.length === 0 ? <Card className="grid min-h-44 place-items-center p-8 text-center text-muted">Fresh products are being curated for this collection.</Card> : null}
-    {!loading && !error && products.length > 0 ? <div className="scrollbar-hidden grid snap-x snap-mandatory grid-flow-col gap-4 overflow-x-auto pb-3 [grid-auto-columns:minmax(17rem,82vw)] sm:[grid-auto-columns:minmax(18rem,46vw)] lg:grid-flow-row lg:grid-cols-4 lg:overflow-visible lg:pb-0">
-      {products.slice(0, 4).map((product) => {
+    {!loading && !error && products.length > 0 ? <div className={catalogGrid ? collectionGrid : "scrollbar-hidden grid snap-x snap-mandatory grid-flow-col gap-4 overflow-x-auto pb-3 [grid-auto-columns:minmax(17rem,82vw)] sm:[grid-auto-columns:minmax(18rem,46vw)] lg:grid-flow-row lg:grid-cols-4 lg:overflow-visible lg:pb-0"}>
+      {products.slice(0, catalogGrid ? 8 : 4).map((product) => {
         const image = product.images[0];
-        return <div key={product.id} className="snap-start"><ProductCard
-          title={product.name} brand={product.brand.name} category={product.category.name}
+        return <div key={product.id} className="min-w-0 snap-start"><ProductCard compact={catalogGrid}
+          title={product.name} locale={locale} detailsHref={`/products/${product.slug}`} brand={product.brand.name} category={product.category.name}
           price={(product.salePrice ?? product.basePrice) / 100} {...(product.salePrice === undefined ? {} : { originalPrice: product.basePrice / 100 })}
           rating={product.rating} reviewCount={product.reviewCount} {...(image?.url ? { imageUrl: image.url } : {})} {...(image?.alt ? { imageAlt: image.alt } : {})} {...(image?.width ? { imageWidth: image.width } : {})} {...(image?.height ? { imageHeight: image.height } : {})}
           {...(product.newArrival ? { badge: "New" } : product.bestseller ? { badge: "Popular" } : product.featured ? { badge: "Featured" } : {})}
           stock={product.availableStock} wishlisted={wishlisted.has(product.id)} added={added.has(product.id)}
           hasVariants={product.hasVariants}
           onWishlist={() => onWishlist(product)} onQuickAdd={() => onQuickAdd(product)}
+          orderHref={onOrderNow && !product.hasVariants ? `/checkout?product=${product.id}` : undefined}
+          onOrderNow={onOrderNow && product.hasVariants ? () => onOrderNow(product) : undefined}
+          orderLabel={orderLabel}
         /></div>;
       })}
     </div> : null}
   </RevealSection>;
 }
 
-function ProductRailSkeleton({ label }: { label: string }) {
-  return <div role="status" aria-label={label} className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">{Array.from({ length: 4 }, (_, index) => <Card key={index}><Skeleton className="aspect-square rounded-none" /><div className="space-y-3 p-5"><Skeleton className="h-3 w-24" /><Skeleton className="h-5 w-4/5" /><Skeleton className="h-5 w-1/2" /><Skeleton className="h-11 w-full" /></div></Card>)}</div>;
+function ProductRailSkeleton({ label, catalogGrid }: { label: string; catalogGrid: boolean }) {
+  return <div role="status" aria-label={label} className={catalogGrid ? collectionGrid : "grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4"}>{Array.from({ length: catalogGrid ? 8 : 4 }, (_, index) => <Card key={index}><Skeleton className="aspect-square rounded-none" /><div className="space-y-3 p-4"><Skeleton className="h-3 w-2/3" /><Skeleton className="h-5 w-4/5" /><Skeleton className="h-5 w-1/2" /><Skeleton className="h-11 w-full" /></div></Card>)}</div>;
 }
 
-const categoryIcons: ElementType[] = [Smartphone, Headphones, Laptop, Watch, BatteryCharging, Cable];
+const departmentImages: Record<string, string> = {
+  "home-kitchen": "home.webp",
+  "fashion": "winter.webp",
+  "beauty-care": "organizer.webp",
+  "sports-outdoors": "fitness.webp",
+  "bags-travel": "travel.webp",
+  "car-accessories": "auto.webp",
+};
 
 export function CategoryGrid({ eyebrow, title, categories }: { eyebrow: string; title: string; categories: StorefrontNavItem[] }) {
-  const items = [...new Map(categories.map((item) => [item.id ?? item.name, item])).values()].slice(0, 6);
-  return <RevealSection id="categories" className="page-container py-12 sm:py-16 lg:py-20"><SectionHeading eyebrow={eyebrow} title={title} action={<Button asChild variant="ghost" size="sm"><Link to="/shop">Explore all<ArrowRight className="size-4" /></Link></Button>} />
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">{items.map((item, index) => { const Icon = categoryIcons[index % categoryIcons.length] ?? Cpu; const href = item.id ? `/shop?category=${encodeURIComponent(item.id)}` : `/shop?q=${encodeURIComponent(item.name)}`; return <Link key={item.id ?? item.name} to={href} className="category-tile group theme-panel flex min-h-36 flex-col justify-between overflow-hidden p-4 transition duration-(--tc-duration-normal) hover:-translate-y-1 hover:border-primary/40 hover:shadow-lift sm:min-h-44 sm:p-5"><span className="grid size-11 place-items-center rounded-card bg-accent/30 text-primary"><Icon className="size-5" aria-hidden="true" /></span><span className="mt-6 flex items-end justify-between gap-2 font-semibold text-foreground">{item.name}<ArrowRight className="size-4 transition-transform group-hover:translate-x-1" aria-hidden="true" /></span></Link>; })}</div>
+  if (!categories.length) return null;
+  const items = [...categories].sort((a, b) => Number(Boolean(departmentImages[b.slug ?? ""])) - Number(Boolean(departmentImages[a.slug ?? ""])));
+  const href = (item: StorefrontNavItem) => item.id ? `/shop?category=${encodeURIComponent(item.id)}` : `/shop?q=${encodeURIComponent(item.name)}`;
+  return <RevealSection id="categories" className="page-container scroll-mt-24 py-10 sm:py-14">
+    <SectionHeading eyebrow={eyebrow} title={title} action={<Button asChild variant="outline" size="sm"><Link to="/shop">Shop all</Link></Button>} />
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      {items.slice(0, 6).map((item) => {
+        const image = departmentImages[item.slug ?? ""];
+        return <Link key={item.id ?? item.name} to={href(item)} data-department={item.slug} className="department-tile group theme-panel overflow-hidden hover:border-primary">
+          <div className="grid aspect-[5/4] place-items-center overflow-hidden bg-accent/30">{image ? <img src={`/images/demo-catalog/${image}`} alt="" width="1100" height="1100" loading="lazy" className="size-full object-cover transition-transform motion-safe:group-hover:scale-105" /> : <Box className="size-7 text-primary" aria-hidden="true" />}</div>
+          <span className="flex min-h-12 items-center px-3 py-2 text-sm font-semibold">{item.name}</span>
+        </Link>;
+      })}
+    </div>
+    {items.length > 6 ? <details className="mt-5 rounded-card border border-line bg-surface px-4 py-3">
+      <summary className="cursor-pointer text-sm font-semibold text-primary">More categories</summary>
+      <div className="mt-3 flex flex-wrap gap-2">{items.slice(6).map((item) => <Link key={item.id ?? item.name} to={href(item)} className="rounded-full border border-line px-3 py-2 text-sm hover:border-primary">{item.name}</Link>)}</div>
+    </details> : null}
   </RevealSection>;
 }
 
@@ -99,18 +130,4 @@ export function WhyChooseUs({ eyebrow, title, items }: { eyebrow: string; title:
 
 export function Testimonials({ eyebrow, title, items }: { eyebrow: string; title: string; items: HomeInfoItem[] }) {
   return <RevealSection className="page-container py-12 sm:py-16 lg:py-20"><SectionHeading eyebrow={eyebrow} title={title} /><div className="grid gap-4 lg:grid-cols-3">{items.map((item) => <Card key={item.key} className="flex min-h-64 flex-col p-6 sm:p-7"><div className="flex gap-1 text-warning" aria-label="5 out of 5 stars">{Array.from({ length: 5 }, (_, index) => <Star key={index} className="size-4 fill-current" aria-hidden="true" />)}</div><blockquote className="mt-6 flex-1 text-lg leading-8 tracking-tight text-foreground">“{item.description}”</blockquote><div className="mt-6"><p className="font-semibold">{item.title}</p>{item.meta ? <p className="mt-1 text-xs text-muted">{item.meta}</p> : null}</div></Card>)}</div></RevealSection>;
-}
-
-export function TrustStrip({ items }: { items: HomeInfoItem[] }) {
-  return <RevealSection className="border-y border-line bg-surface"><div className="page-container grid grid-cols-2 divide-x divide-y divide-line sm:grid-cols-4 sm:divide-y-0">{items.map((item) => { const Icon = infoIcons[item.icon] ?? CheckCircle2; return <div key={item.key} className="flex min-h-24 items-center justify-center gap-3 px-3 text-center text-xs font-bold uppercase tracking-[.12em] text-foreground sm:min-h-28"><Icon className="size-5 shrink-0 text-primary" aria-hidden="true" />{item.title}</div>; })}</div></RevealSection>;
-}
-
-export function Newsletter({ eyebrow, title, body, placeholder, action, onSubscribe }: { eyebrow: string; title: string; body: string; placeholder: string; action: string; onSubscribe: (email: string) => void }) {
-  const [email, setEmail] = useState("");
-  const submit = (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); if (!email.trim()) return; onSubscribe(email.trim()); setEmail(""); };
-  return <RevealSection id="newsletter" className="page-container py-12 sm:py-16 lg:py-20"><div className="newsletter-panel relative overflow-hidden rounded-[calc(var(--tc-radius)*1.7)] border border-line p-6 sm:p-10 lg:grid lg:grid-cols-[1fr_.8fr] lg:items-end lg:gap-14 lg:p-14"><div><p className="text-xs font-bold uppercase tracking-[.24em] text-primary">{eyebrow}</p><h2 className="mt-3 max-w-2xl text-3xl font-semibold tracking-[-.05em] text-foreground sm:text-5xl">{title}</h2><p className="mt-4 max-w-xl leading-7 text-muted">{body}</p></div><form onSubmit={submit} className="relative mt-8 flex flex-col gap-2 sm:flex-row lg:mt-0"><label htmlFor="newsletter-email" className="sr-only">Email address</label><span className="relative flex-1"><Mail className="absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden="true" /><input id="newsletter-email" required type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder={placeholder} className="theme-control min-h-12 w-full pl-11 pr-4" /></span><Button type="submit" size="lg">{action}</Button></form></div></RevealSection>;
-}
-
-export function EditorialNote({ title }: { title: string }) {
-  return <div className="flex items-center justify-center gap-2 py-4 text-center text-xs font-semibold uppercase tracking-[.18em] text-muted"><Sparkles className="size-4 text-primary" />{title}</div>;
 }

@@ -4,6 +4,7 @@ import { RouterProvider } from "react-router";
 
 import { AppProviders } from "@/app/providers";
 import { router } from "@/app/router";
+import "@fontsource-variable/noto-sans-bengali";
 import "@/styles/globals.css";
 
 const rootElement = document.getElementById("root");

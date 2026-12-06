@@ -51,6 +51,7 @@ integration("cart and one-page checkout", () => {
       DeliveryLocation.create({ code: `GULSHAN-${suffix.toUpperCase()}`, label: "Gulshan, Dhaka", division: "Dhaka", district: "Dhaka", area: "Gulshan", active: true }),
     ]);
     outsideLocationId = String(outsideLocation._id); zoneLocationId = String(zoneLocation._id); freeLocationId = String(freeLocation._id);
+    await DeliveryLocation.create({ code: `DUP-SAVAR-${suffix.toUpperCase()}`, label: "Savar secondary listing", division: "Dhaka", district: "Dhaka", area: "Savar", active: true });
     const defaultRule = await DeliveryRule.findOne({ scope: "default" });
     if (defaultRule) { defaultRule.set({ fee: 8_000, etaMinDays: 3, etaMaxDays: 5, active: true }); await defaultRule.save(); }
     else await DeliveryRule.create({ scope: "default", fee: 8_000, etaMinDays: 3, etaMaxDays: 5, active: true });
@@ -90,8 +91,12 @@ integration("cart and one-page checkout", () => {
     expect(quote.body.data).toMatchObject({ subtotal: 470_000, discount: 47_000, deliveryCharge: 6_000, paymentCharge: 0, grandTotal: 429_000, delivery: { scope: "area", baseFee: 4_000, weightFee: 2_000, totalWeightGrams: 1_700, etaMinDays: 1, etaMaxDays: 2 } });
     const outside = await guest.post("/api/v1/checkout/quote").send({ address: { ...address, locationId: outsideLocationId }, paymentMethod: "cash-on-delivery" }).expect(200);
     expect(outside.body.data).toMatchObject({ deliveryCharge: 8_000, delivery: { scope: "default", locationLabel: "Chattogram City" } });
+    const manuallyEntered = await guest.post("/api/v1/checkout/quote").send({ location: { districtCode: "dhaka", area: " dhanmondi " } }).expect(200);
+    expect(manuallyEntered.body.data).toMatchObject({ deliveryCharge: 6_000, delivery: { scope: "area", locationLabel: "Dhanmondi, Dhaka" } });
     const custom = await guest.post("/api/v1/checkout/quote").send({ address: { ...address, locationId: zoneLocationId }, paymentMethod: "cash-on-delivery" }).expect(200);
     expect(custom.body.data).toMatchObject({ deliveryCharge: 10_000, delivery: { scope: "zone", baseFee: 7_000, weightFee: 3_000 } });
+    const manualZone = await guest.post("/api/v1/checkout/quote").send({ location: { districtCode: "dhaka", area: "Savar" } }).expect(200);
+    expect(manualZone.body.data).toMatchObject({ deliveryCharge: 10_000, delivery: { scope: "zone" } });
     const free = await guest.post("/api/v1/checkout/quote").send({ address: { ...address, locationId: freeLocationId }, paymentMethod: "cash-on-delivery" }).expect(200);
     expect(free.body.data).toMatchObject({ deliveryCharge: 0, delivery: { scope: "area", freeDeliveryApplied: true } });
     const invalid = await guest.post("/api/v1/checkout/quote").send({ address: { ...address, locationId: new mongoose.Types.ObjectId().toString() }, paymentMethod: "cash-on-delivery" }).expect(422);
@@ -119,6 +124,23 @@ integration("cart and one-page checkout", () => {
     expect((await Coupon.findOne({ code: `SAVE10-${suffix.toUpperCase()}` }))?.usageCount).toBe(1);
     expect((await guest.get(`/api/v1/checkout/orders/${first.body.data.order.orderNumber}`).query({ token: first.body.data.confirmationToken }).expect(200)).body.data.orderNumber).toBe(first.body.data.order.orderNumber);
     expect((await guest.get("/api/v1/cart").expect(200)).body.data.items).toEqual([]);
+  });
+
+  it("quotes and places a quick order without changing the shopping cart", async () => {
+    const shopper = request.agent(app);
+    await shopper.get("/api/v1/cart").expect(200);
+    await shopper.post("/api/v1/cart/items").send({ productId: simpleId, quantity: 2 }).expect(201);
+    const address = { name: "Demo Shopper", phone: "01712345678", locationId, address: "Road 7, House 12" };
+    const quickOrder = { productId: variantProductId, variantId, quantity: 1 };
+    const quote = await shopper.post("/api/v1/checkout/quote").send({ address, quickOrder }).expect(200);
+    expect(quote.body.data).toMatchObject({ subtotal: 200_000, discount: 0, grandTotal: 204_000 });
+    await shopper.post("/api/v1/checkout/quote").send({ address, quickOrder: { ...quickOrder, productId: simpleId } }).expect(409);
+    const input = { address, quickOrder, idempotencyKey: randomUUID() };
+    const placed = await shopper.post("/api/v1/checkout/orders").send(input).expect(201);
+    const retry = await shopper.post("/api/v1/checkout/orders").send(input).expect(200);
+    expect(placed.body.data.order.items).toEqual([expect.objectContaining({ name: "Orbit Keyboard", quantity: 1 })]);
+    expect(retry.body.data.order.orderNumber).toBe(placed.body.data.order.orderNumber);
+    expect((await shopper.get("/api/v1/cart").expect(200)).body.data).toMatchObject({ itemCount: 2, subtotal: 180_000 });
   });
 
   it("rejects stale stock before checkout and supports private phone-based tracking", async () => {
@@ -168,5 +190,52 @@ integration("cart and one-page checkout", () => {
     const quote = await configuredGuest.post("/api/v1/checkout/quote").send({ address, paymentMethod: "bkash" }).expect(200);
     expect(quote.body.data).toMatchObject({ subtotal: 200_000, deliveryCharge: 4_000, paymentCharge: 1_500, grandTotal: 205_500, paymentMethod: { code: "bkash", kind: "manual-wallet" } });
     expect((await configuredGuest.post("/api/v1/checkout/quote").send({ address, paymentMethod: "nagad" }).expect(422)).body.error.code).toBe("PAYMENT_METHOD_UNAVAILABLE");
+  });
+
+  it("applies the owner's location and Dhaka area rates and keeps snapshots after rate changes", async () => {
+    const adminEmail = `delivery-owner-${suffix}@example.test`;
+    await User.create({ displayName: "Delivery Owner", email: adminEmail, passwordHash: await hashPassword("RateOwnerSecure123"), role: "super-admin", passwordChangedAt: new Date() });
+    const login = await request(app).post("/api/v1/auth/admin/login").send({ email: adminEmail, password: "RateOwnerSecure123" }).expect(200);
+    const authorization = { Authorization: `Bearer ${login.body.data.accessToken as string}` };
+    const defaultRule = await DeliveryRule.findOne({ scope: "default" }).orFail();
+    const ruleUrl = `/api/v1/admin/settings/delivery/rules/${defaultRule.id as string}`;
+    const rule = { name: "Nationwide", scope: "default", fee: 11_500, weightBrackets: [], etaMinDays: 2, etaMaxDays: 5, active: true };
+    await request(app).patch(ruleUrl).send(rule).expect(401);
+    await request(app).patch(ruleUrl).set(authorization).send(rule).expect(200);
+
+    const shopper = request.agent(app);
+    const location = { districtCode: "kurigram", area: "নতুন গ্রাম" };
+    const quickOrder = { productId: variantProductId, variantId, quantity: 1 };
+    const quote = await shopper.post("/api/v1/checkout/quote").send({ location, quickOrder }).expect(200);
+    expect(quote.body.data).toMatchObject({ deliveryCharge: 11_500, grandTotal: 211_500, delivery: { scope: "default", locationCode: "BD-KURIGRAM", district: "Kurigram", division: "Rangpur" } });
+    for (const invalidLocation of [{ ...location, districtCode: "unknown" }, { ...location, division: "Dhaka" }, { ...location, locationId }]) {
+      await shopper.post("/api/v1/checkout/quote").send({ location: invalidLocation, quickOrder }).expect(422);
+    }
+
+    const address = { ...location, name: "Test Customer", phone: "01758123456", address: "বাড়ি ১২, স্কুলের পাশে" };
+    const placed = await shopper.post("/api/v1/checkout/orders").send({ address, quickOrder, idempotencyKey: randomUUID() }).expect(201);
+    expect(placed.body.data.order).toMatchObject({ address: { area: location.area, line1: address.address, district: "Kurigram" }, totals: { deliveryCharge: 11_500, grandTotal: 211_500 } });
+    await request(app).patch(ruleUrl).set(authorization).send({ ...rule, fee: 13_000 }).expect(200);
+    expect((await Order.findOne({ orderNumber: placed.body.data.order.orderNumber }))?.deliverySnapshot.fee).toBe(11_500);
+
+    const insideRule = { ...rule, name: "Dhaka city", scope: "district", division: "Dhaka", district: "Dhaka", fee: 6_000, freeAbove: 100 };
+    const inside = await request(app).post("/api/v1/admin/settings/delivery/rules").set(authorization).send(insideRule).expect(201);
+    const rates = await shopper.get("/api/v1/checkout/options").expect(200);
+    expect(rates.body.data.deliveryAreas).toEqual([{ area: "inside-dhaka", fee: 6_000 }, { area: "outside-dhaka", fee: 13_000 }]);
+
+    await Product.updateOne({ _id: simpleId }, { $set: { stock: 2 } });
+    const directOrder = { productId: simpleId, quantity: 1 };
+    for (const { area: deliveryArea, fee } of rates.body.data.deliveryAreas as Array<{ area: string; fee: number }>) {
+      const areaQuote = await shopper.post("/api/v1/checkout/quote").send({ location: { deliveryArea }, quickOrder: directOrder }).expect(200);
+      expect(areaQuote.body.data).toMatchObject({ deliveryCharge: fee, grandTotal: 90_000 + fee });
+    }
+    const simpleAddress = { deliveryArea: "inside-dhaka", name: address.name, phone: address.phone, address: "বাড়ি ১২, মিরপুর, ঢাকা" };
+    await shopper.post("/api/v1/checkout/orders").send({ address: { ...simpleAddress, deliveryCharge: 0 }, quickOrder: directOrder, idempotencyKey: randomUUID() }).expect(422);
+    const simplePlaced = await shopper.post("/api/v1/checkout/orders").send({ address: simpleAddress, quickOrder: directOrder, idempotencyKey: randomUUID() }).expect(201);
+    expect(simplePlaced.body.data.order).toMatchObject({ address: { line1: simpleAddress.address }, delivery: { locationLabel: "Inside Dhaka" }, totals: { deliveryCharge: 6_000 } });
+    expect(simplePlaced.body.data.order.address).not.toHaveProperty("district");
+    await request(app).patch(`/api/v1/admin/settings/delivery/rules/${inside.body.data.id as string}`).set(authorization).send({ ...insideRule, fee: 7_000 }).expect(200);
+    const snapshot = await Order.findOne({ orderNumber: simplePlaced.body.data.order.orderNumber }).orFail();
+    expect(snapshot.deliverySnapshot).toMatchObject({ fee: 6_000, locationCode: "INSIDE-DHAKA" });
   });
 });

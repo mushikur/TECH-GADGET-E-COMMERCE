@@ -1,6 +1,6 @@
 import { model, Schema } from "mongoose";
 
-import { addressSchema, attributeSchema, nonNegativeInteger, objectId, optionalText, positiveInteger, requiredText, skuPattern } from "./fields.js";
+import { orderAddressSchema, attributeSchema, nonNegativeInteger, objectId, optionalText, positiveInteger, requiredText, skuPattern } from "./fields.js";
 
 const cartItemSchema = new Schema({
   product: objectId("Product"),
@@ -92,7 +92,7 @@ const orderSchema = new Schema({
   customer: { ...objectId("User", false), immutable: true },
   guestEmailSnapshot: { ...optionalText(254), lowercase: true, immutable: true },
   items: { type: [orderItemSchema], required: true, immutable: true, validate: { validator: (value: unknown[]) => value.length > 0, message: "An order needs at least one item." } },
-  shippingAddressSnapshot: { type: addressSchema, required: true, immutable: true },
+  shippingAddressSnapshot: { type: orderAddressSchema, required: true, immutable: true },
   deliverySnapshot: { type: deliverySnapshotSchema, required: true, immutable: true },
   coupon: objectId("Coupon", false),
   currency: { type: String, required: true, enum: ["BDT"], default: "BDT" },

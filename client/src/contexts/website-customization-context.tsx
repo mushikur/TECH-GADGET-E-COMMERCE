@@ -1,13 +1,14 @@
-import { useQuery } from "@tanstack/react-query";
-import { createContext, useContext, useEffect, useMemo, type PropsWithChildren } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { createContext, useContext, useEffect, useMemo, useState, type PropsWithChildren } from "react";
 
 import { appConfig } from "@/config/app";
+import { refreshStorefrontCustomization, storefrontChangeSignal, storefrontConfigKey } from "@/lib/storefront-customization-cache";
 import { getWebsiteCustomization, type WebsiteCustomization } from "@/services/website-customization-service";
 import { defaultTheme, type ThemeConfig, type ThemePalette } from "@/theme/config";
 import { ThemeProvider } from "@/theme/theme-context";
 
 const fallback: WebsiteCustomization = {
-  brand: { name: appConfig.name, defaultLocale: "en", logo: null, favicon: null },
+  brand: { name: appConfig.name, defaultLocale: "bn", logo: null, favicon: null },
   theme: null,
   homepage: { sections: [] },
 };
@@ -15,7 +16,7 @@ const fallback: WebsiteCustomization = {
 const fontFamilies = {
   inter: defaultTheme.fontSans,
   system: '"Segoe UI", system-ui, -apple-system, sans-serif',
-  "bangla-friendly": '"Hind Siliguri", "Noto Sans Bengali", "Inter", sans-serif',
+  "bangla-friendly": defaultTheme.fontBangla,
 } as const;
 
 function safePalette(mode: "light" | "dark", remote?: Record<string, string>): ThemePalette {
@@ -50,10 +51,23 @@ interface WebsiteCustomizationContextValue extends WebsiteCustomization {
 const WebsiteCustomizationContext = createContext<WebsiteCustomizationContextValue | null>(null);
 
 export function WebsiteCustomizationProvider({ children }: PropsWithChildren) {
-  const query = useQuery({ queryKey: ["storefront-config"], queryFn: getWebsiteCustomization, staleTime: 5 * 60_000 });
-  const customization = query.data ?? fallback;
+  const queryClient = useQueryClient();
+  const [initialCustomization] = useState(() => {
+    const title = document.title;
+    return title && title !== "Storefront" ? { ...fallback, brand: { ...fallback.brand, name: title } } : fallback;
+  });
+  const query = useQuery({ queryKey: storefrontConfigKey, queryFn: getWebsiteCustomization, staleTime: 5 * 60_000, refetchOnWindowFocus: "always" });
+  const customization = query.data ?? initialCustomization;
   const theme = useMemo(() => buildTheme(customization.theme), [customization.theme]);
   const value = useMemo(() => ({ ...customization, isLoading: query.isPending, isFallback: !query.data }), [customization, query.isPending, query.data]);
+
+  useEffect(() => {
+    function handleStorefrontChange(event: StorageEvent) {
+      if (event.key === storefrontChangeSignal) void refreshStorefrontCustomization(queryClient);
+    }
+    window.addEventListener("storage", handleStorefrontChange);
+    return () => window.removeEventListener("storage", handleStorefrontChange);
+  }, [queryClient]);
 
   useEffect(() => {
     document.title = customization.brand.name;

@@ -1,3 +1,4 @@
+import { internationalPhonePattern, isStoreSocialUrl, normalizePublicPhone, storeSocialPlatforms, type StoreSocialPlatform } from "@tech-commerce/shared";
 import { z } from "zod";
 
 import { mediaPurposes } from "../media/media-types.js";
@@ -99,7 +100,10 @@ export const cmsUpdateSchema = cmsFields.partial().refine((value) => Object.keys
 export const mediaInputSchema = z.object({
   kind: z.enum(["image", "video", "document"]),
   purpose: z.enum(mediaPurposes).default("general"),
-  storageProvider: z.string().trim().min(1).max(80),
+  storageProvider: z.string().trim().min(1).max(80).refine(
+    (provider) => !["cloudinary", "s3", "local", "test"].includes(provider.toLowerCase()),
+    "Managed media files must be added through the upload endpoint.",
+  ),
   storageKey: z.string().trim().min(1).max(500),
   publicUrl: z.string().trim().url().max(2000).optional(),
   mimeType: z.string().trim().min(1).max(120),
@@ -133,11 +137,32 @@ export const themeUpdateSchema = z.object({
   light: paletteSchema.optional(),
   dark: paletteSchema.optional(),
 }).strict().refine((value) => Object.keys(value).length > 0, "At least one field is required.");
+const publicPhone = z.string().trim().max(48).transform(normalizePublicPhone)
+  .pipe(z.string().regex(internationalPhonePattern, "Enter a Bangladesh mobile number or an international number starting with +."));
+
+const socialUrl = (platform: StoreSocialPlatform) => z.string().trim().max(500)
+  .refine((value) => isStoreSocialUrl(platform, value), `Enter a valid HTTPS ${storeSocialPlatforms[platform]} link.`).nullable().optional();
+
+const footerSettings = z.strictObject({
+  email: z.string().trim().email().max(254).nullable().optional(),
+  address: z.string().trim().min(1).max(400).nullable().optional(),
+  details: z.string().trim().min(1).max(1000).nullable().optional(),
+  socialLinks: z.strictObject({
+    facebook: socialUrl("facebook"),
+    instagram: socialUrl("instagram"),
+    youtube: socialUrl("youtube"),
+    tiktok: socialUrl("tiktok"),
+  }).optional(),
+});
+
 export const settingsUpdateSchema = z.object({
   siteName: z.string().trim().min(1).max(120).optional(),
   logo: objectId.nullable().optional(),
   favicon: objectId.nullable().optional(),
-  supportEmail: z.string().trim().email().max(254).optional(),
+  supportEmail: z.string().trim().email().max(254).nullable().optional(),
+  contactPhone: publicPhone.nullable().optional(),
+  whatsappPhone: publicPhone.nullable().optional(),
+  footer: footerSettings.optional(),
   defaultLocale: z.enum(["en", "bn"]).optional(),
 }).strict().refine((value) => Object.keys(value).length > 0, "At least one field is required.");
 
@@ -150,3 +175,4 @@ export type CmsInput = z.infer<typeof cmsInputSchema>;
 export type MediaInput = z.infer<typeof mediaInputSchema>;
 export type MediaUploadInput = z.infer<typeof mediaUploadBodySchema>;
 export type MediaAssignmentInput = z.infer<typeof mediaAssignmentSchema>;
+export type SettingsUpdateInput = z.infer<typeof settingsUpdateSchema>;

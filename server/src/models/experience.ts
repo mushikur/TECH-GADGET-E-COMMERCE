@@ -1,3 +1,4 @@
+import { internationalPhonePattern } from "@tech-commerce/shared";
 import { model, Schema } from "mongoose";
 
 import { nonNegativeInteger, objectId, optionalText, positiveInteger, requiredText } from "./fields.js";
@@ -137,13 +138,30 @@ const checkoutConfigurationSchema = new Schema({
     },
   },
 }, { _id: false, strict: "throw" });
+const storeSocialLinksSchema = new Schema({
+  facebook: optionalText(500),
+  instagram: optionalText(500),
+  youtube: optionalText(500),
+  tiktok: optionalText(500),
+}, { _id: false, strict: "throw" });
+
+const storeFooterSchema = new Schema({
+  email: optionalText(254),
+  address: optionalText(400),
+  details: optionalText(1000),
+  socialLinks: storeSocialLinksSchema,
+}, { _id: false, strict: "throw" });
+
 const siteSettingsSchema = new Schema({
   key: { type: String, required: true, enum: ["main"], default: "main" },
   siteName: requiredText(120),
   logo: objectId("MediaAsset", false),
   favicon: objectId("MediaAsset", false),
   supportEmail: optionalText(254),
-  defaultLocale: { type: String, enum: ["en", "bn"], default: "en" },
+  contactPhone: { ...optionalText(16), match: internationalPhonePattern },
+  whatsappPhone: { ...optionalText(16), match: internationalPhonePattern },
+  footer: storeFooterSchema,
+  defaultLocale: { type: String, enum: ["en", "bn"], default: "bn" },
   currency: { type: String, enum: ["BDT"], default: "BDT" },
   theme: { type: themeSchema, default: () => ({}) },
   checkout: { type: checkoutConfigurationSchema, default: () => ({}) },

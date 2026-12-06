@@ -18,6 +18,7 @@ export const findCouponByCode = (code: string) => Coupon.findOne({ code });
 export const findCheckoutSettings = () => SiteSettings.findOne({ key: "main" }).select("checkout").lean();
 export const findDeliveryRules = (session?: ClientSession) => DeliveryRule.find({ active: true }).session(session ?? null).lean();
 export const findDeliveryLocation = (id: string, session?: ClientSession) => DeliveryLocation.findOne({ _id: id, active: true }).populate({ path: "zone", match: { active: true }, select: "name code" }).session(session ?? null).lean();
+export const findDeliveryLocationsByDistrict = (terms: string[], session?: ClientSession) => DeliveryLocation.find({ active: true, searchTerms: { $in: terms } }).sort({ code: 1 }).populate({ path: "zone", match: { active: true }, select: "name code" }).session(session ?? null).lean();
 export const findOrderByIdempotencyKey = (key: string) => Order.findOne({ idempotencyKey: key }).select("+confirmationTokenHash +idempotencyKey");
 export const findOrderForConfirmation = (orderNumber: string) => Order.findOne({ orderNumber }).select("+confirmationTokenHash").lean();
 export async function findPaymentForOrder(orderId: string | Types.ObjectId) {
