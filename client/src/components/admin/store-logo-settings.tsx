@@ -1,8 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { ImageUp, Save } from "lucide-react";
+import { Images, ImageUp, Save } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 
 import { Notice } from "@/components/admin/admin-resource-pages";
+import { MediaPickerModal } from "@/components/admin/media-picker-modal";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input, Radio } from "@/components/ui/form-controls";
@@ -19,6 +20,8 @@ export function StoreLogoSettings({ siteName, logoId }: { siteName: string; logo
   const queryClient = useQueryClient();
   const [draftMode, setDraftMode] = useState<LogoMode>();
   const [file, setFile] = useState<File>();
+  const [selectedMedia, setSelectedMedia] = useState<AdminMedia>();
+  const [mediaPickerOpen, setMediaPickerOpen] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string>();
   const [uploaded, setUploaded] = useState<AdminMedia>();
   const [busy, setBusy] = useState(false);
@@ -26,7 +29,7 @@ export function StoreLogoSettings({ siteName, logoId }: { siteName: string; logo
   const [error, setError] = useState("");
   const savedMode: LogoMode = logoId ? "image" : "text";
   const mode = draftMode ?? savedMode;
-  const canSave = mode === "text" ? savedMode === "image" : Boolean(file);
+  const canSave = mode === "text" ? savedMode === "image" : Boolean(file || selectedMedia);
 
   useEffect(() => () => { if (previewUrl) URL.revokeObjectURL(previewUrl); }, [previewUrl]);
 
@@ -39,7 +42,10 @@ export function StoreLogoSettings({ siteName, logoId }: { siteName: string; logo
     setError("");
     try {
       let logo: WebsiteCustomization["brand"]["logo"] = null;
-      if (mode === "image" && file) {
+      if (mode === "image" && selectedMedia) {
+        if (!selectedMedia.publicUrl) throw new Error("The selected image does not have a public URL.");
+        logo = { id: selectedMedia.id, url: selectedMedia.publicUrl, alt: selectedMedia.alt ?? "", width: selectedMedia.width ?? null, height: selectedMedia.height ?? null };
+      } else if (mode === "image" && file) {
         const asset = uploaded ?? await adminPlatformService.uploadMedia(file, "brand-logo", `${siteName} logo`.slice(0, 180));
         if (!asset.publicUrl) throw new Error("The logo upload did not return an image.");
         setUploaded(asset);
@@ -53,6 +59,7 @@ export function StoreLogoSettings({ siteName, logoId }: { siteName: string; logo
       form.reset();
       setDraftMode(undefined);
       setFile(undefined);
+      setSelectedMedia(undefined);
       setPreviewUrl(undefined);
       setUploaded(undefined);
       setMessage("Store logo saved.");
@@ -64,18 +71,19 @@ export function StoreLogoSettings({ siteName, logoId }: { siteName: string; logo
     }
   }
 
-  const image = mode === "image" ? previewUrl ?? brand.logo?.url : undefined;
+  const image = mode === "image" ? selectedMedia?.publicUrl ?? previewUrl ?? brand.logo?.url : undefined;
   return <Card id="store-logo" className="scroll-mt-24 p-5 sm:p-7">
     <h2 className="text-lg font-black">Store logo</h2>
-    <p className="mt-1 text-sm text-muted">Choose how your store name appears beside an uploaded logo or by itself.</p>
+    <p className="mt-1 text-sm text-muted">Choose how your store name appears beside a logo or by itself.</p>
     <form className="mt-5 grid min-w-0 gap-4" onSubmit={saveLogo}>
       {message ? <div role="status"><Notice>{message}</Notice></div> : null}
       {error ? <div role="alert"><Notice tone="error">{error}</Notice></div> : null}
       <Radio label="Logo style" value={mode} disabled={busy}
-        options={[{ value: "text", label: "Text logo" }, { value: "image", label: "Upload picture + store name" }]}
+        options={[{ value: "text", label: "Text logo" }, { value: "image", label: "Picture logo + store name" }]}
         onValueChange={(value) => {
           setDraftMode(value === "image" ? "image" : "text");
           setFile(undefined);
+          setSelectedMedia(undefined);
           setPreviewUrl(undefined);
           setUploaded(undefined);
           setError("");
@@ -85,17 +93,37 @@ export function StoreLogoSettings({ siteName, logoId }: { siteName: string; logo
         {image ? <img src={image} alt="" className="h-10 w-auto max-w-24 shrink-0 object-contain" /> : null}
         <span className="min-w-0 wrap-anywhere text-base font-black">{siteName}</span>
       </div>
-      {mode === "image" ? <Input label="Logo image" name="logo" type="file" accept="image/png,image/jpeg,image/webp,image/avif" hint="PNG, JPEG, WebP or AVIF. A transparent PNG works well." disabled={busy}
-        className="block min-w-0 py-2.5 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-accent/30 file:px-2 file:py-1 file:font-semibold file:text-foreground"
-        onChange={(event) => {
-          const selected = event.target.files?.[0];
-          setPreviewUrl(selected ? URL.createObjectURL(selected) : undefined);
-          setFile(selected);
-          setUploaded(undefined);
-          setError("");
-          setMessage("");
-        }} /> : null}
+      {mode === "image" ? <div className="grid gap-3">
+        <Button type="button" variant="outline" className="w-fit" disabled={busy} onClick={() => setMediaPickerOpen(true)}><Images className="size-4" />Select image from media</Button>
+        <Input label="Or upload logo image" name="logo" type="file" accept="image/png,image/jpeg,image/webp,image/avif" hint="PNG, JPEG, WebP or AVIF. A transparent PNG works well." disabled={busy}
+          className="block min-w-0 py-2.5 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-accent/30 file:px-2 file:py-1 file:font-semibold file:text-foreground"
+          onChange={(event) => {
+            const selected = event.target.files?.[0];
+            setSelectedMedia(undefined);
+            setPreviewUrl(selected ? URL.createObjectURL(selected) : undefined);
+            setFile(selected);
+            setUploaded(undefined);
+            setError("");
+            setMessage("");
+          }} />
+      </div> : null}
       <Button type="submit" disabled={!canSave || busy} className="w-fit">{mode === "image" ? <ImageUp className="size-4" /> : <Save className="size-4" />}{busy ? "Saving logo…" : "Save logo"}</Button>
     </form>
+    <MediaPickerModal
+      open={mediaPickerOpen}
+      onOpenChange={setMediaPickerOpen}
+      selectedIds={selectedMedia ? [selectedMedia.id] : logoId ? [logoId] : []}
+      onSelect={([asset]) => {
+        if (!asset) return;
+        setSelectedMedia(asset);
+        setFile(undefined);
+        setPreviewUrl(undefined);
+        setUploaded(undefined);
+        setError("");
+        setMessage("");
+      }}
+      title="Select store logo"
+      description="Choose an image from your media library to use as your store logo."
+    />
   </Card>;
 }

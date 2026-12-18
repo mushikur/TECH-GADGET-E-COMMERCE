@@ -410,7 +410,7 @@ async function quoteFromResolved(resolved: ResolvedCart, input: CheckoutQuoteInp
   const mode = method.code === "cash-on-delivery" ? "not-applicable" : (method.mode ?? "demo");
   return {
     subtotal: resolved.subtotal, discount: resolved.discount, deliveryCharge: delivery.fee, paymentCharge: charge,
-    grandTotal, delivery,
+    grandTotal, delivery, ...(resolved.coupon ? { coupon: resolved.coupon } : {}),
     paymentMethod: { code: method.code, label: method.label, kind: method.kind, mode, demo: mode === "demo", ...(method.instructions ? { instructions: method.instructions } : {}) },
     availablePaymentMethods: config.paymentMethods.map(({ code, label, kind, mode: configuredMode, instructions }) => ({ code, label, kind, mode: code === "cash-on-delivery" ? "not-applicable" : (configuredMode ?? "demo"), demo: configuredMode === "demo", ...(instructions ? { instructions } : {}) })),
   };
@@ -426,13 +426,22 @@ export async function getCheckoutOptions() {
 }
 
 export async function getCheckoutQuote(owner: CartOwner, input: CheckoutQuoteInput) {
-  const cart = input.quickOrder ? quickOrderCart(input.quickOrder) : await getOrCreateCart(owner);
+  const cart = input.quickOrder ? await quickOrderCart(input.quickOrder, input.couponCode) : await getOrCreateCart(owner);
   const resolved = await resolveCart(cart);
   return quoteFromResolved(resolved, input, owner);
 }
 
-function quickOrderCart(item: AddCartItemInput) {
-  return new Cart({ items: [{ product: item.productId, variant: item.variantId, quantity: item.quantity }] });
+async function quickOrderCart(item: AddCartItemInput, couponCode?: string) {
+  let couponId: Types.ObjectId | undefined;
+  if (couponCode) {
+    const coupon = await findCouponByCode(couponCode);
+    if (!coupon) throw new AppError(422, "COUPON_INVALID", "This coupon is not valid.");
+    couponId = coupon._id;
+  }
+  return new Cart({
+    items: [{ product: item.productId, variant: item.variantId, quantity: item.quantity }],
+    ...(couponId ? { coupon: couponId } : {}),
+  });
 }
 
 function orderNumber() {
@@ -464,7 +473,7 @@ export async function placeOrder(owner: CartOwner, input: PlaceOrderInput) {
   try {
     await session.withTransaction(async () => {
       const transactionalCart = input.quickOrder
-        ? quickOrderCart(input.quickOrder)
+        ? await quickOrderCart(input.quickOrder, input.couponCode)
         : await Cart.findById((await getOrCreateCart(owner))._id).select("+guestTokenHash").session(session);
       if (!transactionalCart) throw new AppError(404, "CART_NOT_FOUND", "Cart was not found.");
       const resolved = await resolveCart(transactionalCart, session);

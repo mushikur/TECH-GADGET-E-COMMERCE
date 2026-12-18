@@ -22,8 +22,8 @@ function toPublicProduct(product: PublicProduct, context: PublicProductContext) 
     name: product.name,
     slug: product.slug,
     sku: product.sku,
-    brand: context.brands.get(String(product.brand)) ?? { id: String(product.brand), name: "Independent", slug: "independent" },
-    category: context.categories.get(String(product.category)) ?? { id: String(product.category), name: "Technology", slug: "technology" },
+    brand: (product.brand ? context.brands.get(String(product.brand)) : undefined) ?? { id: product.brand ? String(product.brand) : "", name: "Independent", slug: "independent" },
+    category: (product.category ? context.categories.get(String(product.category)) : undefined) ?? { id: product.category ? String(product.category) : "", name: "General", slug: "general" },
     ...(product.subcategory ? { subcategory: context.categories.get(String(product.subcategory)) ?? { id: String(product.subcategory), name: "Other", slug: "other" } } : {}),
     shortDescription: product.shortDescription ?? "",
     images: product.images.flatMap((image: { asset: unknown; alt?: string | null }) => {

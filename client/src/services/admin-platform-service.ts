@@ -53,7 +53,7 @@ export interface AdminAnalytics {
   accountingRules: Array<{ key: string; label: string; description: string }>;
 }
 export interface CouponWrite { code: string; description?: string | undefined; discountType: "percent" | "fixed"; value: number; minimumSubtotal: number; usageLimit?: number | undefined; active: boolean; }
-export type HomepageWrite = Omit<AdminCmsBlock, "id" | "title" | "subtitle" | "body" | "ctaLabel">;
+export type HomepageWrite = Omit<AdminCmsBlock, "id" | "title" | "subtitle" | "body" | "ctaLabel" | "media"> & { media?: string | null };
 export type MediaWrite = Pick<AdminMedia, "kind" | "storageProvider" | "storageKey" | "mimeType" | "sizeBytes" | "status"> & { purpose: MediaPurpose; publicUrl?: string | undefined; width?: number; height?: number; alt?: string | undefined };
 
 type PageResponse<T> = ApiSuccess<T[]> & { meta: { pagination: PaginationMeta } };

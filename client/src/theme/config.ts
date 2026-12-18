@@ -51,8 +51,8 @@ export const defaultTheme: ThemeConfig = {
   },
   buttonStyle: "rounded",
   radius: "1rem",
-  fontSans: '"Inter", "Segoe UI", system-ui, sans-serif',
-  fontBangla: '"Noto Sans Bengali Variable", "Nirmala UI", sans-serif',
+  fontSans: '"Plus Jakarta Sans Variable", "Hind Siliguri", "Noto Sans Bengali Variable", system-ui, sans-serif',
+  fontBangla: '"Hind Siliguri", "Plus Jakarta Sans Variable", "Noto Sans Bengali Variable", sans-serif',
   typography: {
     display: "clamp(2.8rem, 6vw, 6.2rem)", hero: "clamp(2.6rem, 5.2vw, 5rem)",
     heading: "clamp(1.5rem, 3vw, 2rem)", product: "1.125rem",

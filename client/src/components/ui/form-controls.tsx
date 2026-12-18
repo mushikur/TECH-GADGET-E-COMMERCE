@@ -22,8 +22,8 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
   const fieldId = id ?? generatedId;
   return <label className="grid gap-1.5 text-sm font-medium text-foreground" htmlFor={fieldId}>
     {label}
-    <span className="relative block">
-      <select ref={ref} id={fieldId} aria-invalid={Boolean(error)} aria-describedby={error || hint ? `${fieldId}-help` : undefined} className={cn("theme-control min-h-11 w-full min-w-0 appearance-none px-3.5 pr-10 font-normal", className)} {...props}>{children}</select>
+    <span className={cn("relative block w-full min-w-0", className)}>
+      <select ref={ref} id={fieldId} aria-invalid={Boolean(error)} aria-describedby={error || hint ? `${fieldId}-help` : undefined} className="theme-control h-11 w-full min-w-0 appearance-none truncate py-2 pl-3.5 pr-10 text-left font-normal leading-normal" {...props}>{children}</select>
       <ChevronDown className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden="true" />
     </span>
     {error || hint ? <span id={`${fieldId}-help`} className={cn("text-xs font-normal", error ? "text-error" : "text-muted")}>{error || hint}</span> : null}

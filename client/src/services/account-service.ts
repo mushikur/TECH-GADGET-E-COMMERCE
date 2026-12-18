@@ -18,8 +18,8 @@ export interface AccountOrderDetail {
   timeline: AccountTimelineEvent[];
 }
 export interface SavedAddress {
-  id: string; label: string; recipientName: string; phone: string; locationId: string; locationCode: string; locationLabel: string;
-  line1: string; line2?: string; area: string; district: string; division: string; postalCode?: string; isDefault: boolean;
+  id: string; label: string; recipientName: string; phone: string; locationId?: string; locationCode?: string; locationLabel?: string;
+  line1: string; line2?: string; area?: string; district?: string; division?: string; postalCode?: string; isDefault: boolean;
 }
 export interface WishlistProduct { id: string; name: string; slug: string; sku: string; brand: string; price: number; originalPrice?: number; inStock: boolean; image?: { url: string; alt: string } }
 export interface EligibleReview { productId: string; orderNumber: string; orderItemId: string; productName: string; sku: string; image?: { url: string; alt: string }; purchasedAt: string }
@@ -43,7 +43,7 @@ export const accountService = {
   async saveWishlist(productId: string) { return data(await apiClient.put<ApiSuccess<WishlistProduct[]>>(`/account/wishlist/${productId}`)); },
   async removeWishlist(productId: string) { return data(await apiClient.delete<ApiSuccess<WishlistProduct[]>>(`/account/wishlist/${productId}`)); },
   async addresses() { return data(await apiClient.get<ApiSuccess<SavedAddress[]>>("/account/addresses")); },
-  async createAddress(input: { label: string; recipientName: string; phone: string; locationId: string; line1: string; line2?: string; postalCode?: string; isDefault?: boolean }) { return data(await apiClient.post<ApiSuccess<SavedAddress>>("/account/addresses", input)); },
+  async createAddress(input: { label: string; recipientName: string; phone: string; locationId?: string; line1: string; line2?: string; postalCode?: string; isDefault?: boolean }) { return data(await apiClient.post<ApiSuccess<SavedAddress>>("/account/addresses", input)); },
   async updateAddress(id: string, input: Partial<{ label: string; recipientName: string; phone: string; locationId: string; line1: string; line2: string; postalCode: string; isDefault: boolean }>) { return data(await apiClient.patch<ApiSuccess<SavedAddress>>(`/account/addresses/${id}`, input)); },
   async deleteAddress(id: string) { await apiClient.delete(`/account/addresses/${id}`); },
   async eligibleReviews() { return data(await apiClient.get<ApiSuccess<EligibleReview[]>>("/account/reviews/eligible")); },

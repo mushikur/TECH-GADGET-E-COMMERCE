@@ -74,7 +74,7 @@ const cmsFields = z.object({
   title: z.string().trim().max(200).optional(),
   subtitle: z.string().trim().max(300).optional(),
   body: z.string().trim().max(3000).optional(),
-  media: objectId.optional(),
+  media: objectId.nullable().optional(),
   ctaLabel: z.string().trim().max(80).optional(),
   ctaHref: safeHref.optional(),
   translations: z.object({ en: localizedCopy, bn: localizedCopy }).strict().optional(),

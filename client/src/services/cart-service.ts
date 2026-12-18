@@ -23,6 +23,7 @@ export type CheckoutAddress = CheckoutLocation & {
 };
 export interface CheckoutQuote {
   subtotal: number; discount: number; deliveryCharge: number; paymentCharge: number; grandTotal: number;
+  coupon?: CartCoupon;
   delivery: { ruleId: string; ruleName: string; scope: string; fee: number; baseFee: number; weightFee: number; freeDeliveryApplied: boolean; totalWeightGrams?: number; locationLabel: string; etaMinDays: number; etaMaxDays: number };
   paymentMethod: PaymentMethodOption; availablePaymentMethods: PaymentMethodOption[];
 }
@@ -51,8 +52,10 @@ export const cartService = {
   async removeCoupon() { return data(await apiClient.delete<ApiSuccess<CartState>>("/cart/coupon")); },
   async purchaseOptions(productId: string) { return data(await apiClient.get<ApiSuccess<PurchaseOptions>>(`/cart/purchase-options/${productId}`)); },
   async options() { return data(await apiClient.get<ApiSuccess<{ guestCheckoutEnabled: boolean; paymentMethods: PaymentMethodOption[]; deliveryAreas: Array<{ area: CheckoutDeliveryArea; fee: number | null }> }>>("/checkout/options")); },
-  async quote(location: CheckoutLocation, paymentMethod: PaymentMethodCode, quickOrder?: QuickOrderItem) { return data(await apiClient.post<ApiSuccess<CheckoutQuote>>("/checkout/quote", { location, paymentMethod, quickOrder })); },
-  async placeOrder(input: { address: CheckoutAddress; paymentMethod: PaymentMethodCode; idempotencyKey: string; customerNote?: string; quickOrder?: QuickOrderItem }) {
+  async quote(location: CheckoutLocation, paymentMethod: PaymentMethodCode, quickOrder?: QuickOrderItem, couponCode?: string) {
+    return data(await apiClient.post<ApiSuccess<CheckoutQuote>>("/checkout/quote", { location, paymentMethod, ...(quickOrder ? { quickOrder } : {}), ...(couponCode ? { couponCode } : {}) }));
+  },
+  async placeOrder(input: { address: CheckoutAddress; paymentMethod: PaymentMethodCode; idempotencyKey: string; customerNote?: string; quickOrder?: QuickOrderItem; couponCode?: string }) {
     return data(await apiClient.post<ApiSuccess<{ order: OrderConfirmation; confirmationToken: string; duplicate: boolean }>>("/checkout/orders", input));
   },
   async confirmation(orderNumber: string, token?: string) { return data(await apiClient.get<ApiSuccess<OrderConfirmation>>(`/checkout/orders/${orderNumber}`, { params: token ? { token } : {} })); },

@@ -77,9 +77,9 @@ function ProductDetail({ product, initialVariant, initialPhoto }: { product: Sto
   }
 
   return <>
-    <nav aria-label={t("Breadcrumb", "পেজের অবস্থান")} className="flex flex-wrap gap-x-2 text-sm text-muted">
-      <Link className="hover:underline" to="/shop">{messages.nav.shop}</Link><span aria-hidden="true">/</span>
-      <Link className="hover:underline" to={`/shop?category=${product.category.id}`}>{product.category.name}</Link>
+    <nav aria-label={t("Breadcrumb", "পেজের অবস্থান")} className="flex flex-wrap items-center gap-x-2 text-sm text-muted">
+      <Link className="inline-flex min-h-9 items-center hover:underline" to="/shop">{messages.nav.shop}</Link><span aria-hidden="true">/</span>
+      <Link className="inline-flex min-h-9 items-center hover:underline" to={`/shop?category=${product.category.id}`}>{product.category.name}</Link>
       <span aria-hidden="true">/</span><span aria-current="page" className="wrap-anywhere">{product.name}</span>
     </nav>
     <div className="mt-4 grid items-start gap-4 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:gap-6">

@@ -45,6 +45,7 @@ export const checkoutAddressSchema = z.union([addressFields.extend(simplifiedLoc
 const checkoutOptionsSchema = z.object({
   paymentMethod: paymentMethod.default("cash-on-delivery"),
   quickOrder: addCartItemSchema.optional(),
+  couponCode: z.string().trim().toUpperCase().min(2).max(40).regex(/^[A-Z0-9-]+$/).optional(),
 }).strict();
 
 export const checkoutQuoteSchema = z.union([

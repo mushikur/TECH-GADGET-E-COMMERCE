@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
 
 import { isValidObjectId } from "mongoose";
 
@@ -41,26 +41,96 @@ function duplicateError(error: unknown): AppError | undefined {
   return undefined;
 }
 
+function slugBaseFromName(name: string) {
+  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 180);
+  return base || "product";
+}
+
+function skuBaseFromName(name: string) {
+  const base = name.toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 44);
+  if (base.length >= 3) return base;
+  return `PRD-${base || "ITEM"}`.replace(/-+$/, "");
+}
+
+function randomSuffix() {
+  return String(randomInt(1000, 10000));
+}
+
+async function resolveUniqueSlug(name: string, requested?: string, excludeId?: string) {
+  const base = (requested || slugBaseFromName(name)).slice(0, 200);
+  let candidate = base;
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const exists = await Product.exists({ slug: candidate, ...(excludeId ? { _id: { $ne: excludeId } } : {}) });
+    if (!exists) return candidate;
+    candidate = `${base.slice(0, 200)}-${randomSuffix()}`;
+  }
+  return `${base.slice(0, 190)}-${randomBytes(4).toString("hex")}`;
+}
+
+async function resolveUniqueSku(name: string, requested?: string, excludeId?: string) {
+  const base = (requested || skuBaseFromName(name)).slice(0, 56);
+  let candidate = base;
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const exists = await Product.exists({ sku: candidate, ...(excludeId ? { _id: { $ne: excludeId } } : {}) });
+    if (!exists) return candidate;
+    candidate = `${base.slice(0, 56)}-${randomSuffix()}`;
+  }
+  return `${base.slice(0, 52)}-${randomBytes(3).toString("hex").toUpperCase()}`;
+}
+
+async function resolveUniqueVariantSku(
+  productSku: string,
+  attributes: Array<{ name: string; value: string }>,
+  requested: string | undefined,
+  usedSkus: Set<string>,
+  excludeId?: string,
+) {
+  const attrPart = attributes
+    .map(({ value }) => value.toUpperCase().replace(/[^A-Z0-9]+/g, "").slice(0, 8))
+    .filter(Boolean)
+    .join("-")
+    .slice(0, 20);
+  const base = (requested || `${productSku.slice(0, 34)}${attrPart ? `-${attrPart}` : "-VAR"}`).slice(0, 56);
+  let candidate = base;
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const exists = usedSkus.has(candidate) || Boolean(await ProductVariant.exists({ sku: candidate, ...(excludeId ? { _id: { $ne: excludeId } } : {}) }));
+    if (!exists) {
+      usedSkus.add(candidate);
+      return candidate;
+    }
+    candidate = `${base.slice(0, 56)}-${randomSuffix()}`;
+  }
+  const fallback = `${base.slice(0, 52)}-${randomBytes(3).toString("hex").toUpperCase()}`;
+  usedSkus.add(fallback);
+  return fallback;
+}
+
 async function validateReferences(input: ProductInput, current?: Awaited<ReturnType<typeof findAdminProductById>>) {
-  const brand = input.brand ?? (current ? String(current.brand) : undefined);
-  const category = input.category ?? (current ? String(current.category) : undefined);
-  const subcategory = input.subcategory ?? (current?.subcategory ? String(current.subcategory) : undefined);
-  if (!brand || !category) throw new AppError(422, "INVALID_PRODUCT_REFERENCE", "Brand and category are required.");
+  const brand = input.brand === null ? undefined : (input.brand ?? (current?.brand ? String(current.brand) : undefined));
+  const category = input.category === null ? undefined : (input.category ?? (current?.category ? String(current.category) : undefined));
+  const subcategory = input.subcategory === null ? undefined : (input.subcategory ?? (current?.subcategory ? String(current.subcategory) : undefined));
 
   const mediaReferences = [
     ...(input.images ?? []).map(({ asset }) => ({ asset, kind: "image" })),
     ...(input.videos ?? []).map(({ asset }) => ({ asset, kind: "video" })),
     ...((input.variants ?? []).flatMap((variant) => variant.images.map(({ asset }) => ({ asset, kind: "image" })))),
   ];
-  const result = await referencesExist({ brand, category, ...(subcategory ? { subcategory } : {}), mediaIds: [...new Set(mediaReferences.map(({ asset }) => asset))] });
-  if (!result.brand) throw new AppError(422, "INVALID_PRODUCT_REFERENCE", "Brand does not exist.", [{ field: "brand", message: "Brand does not exist." }]);
-  const categoryRecord = result.categories.get(category);
-  if (!categoryRecord) throw new AppError(422, "INVALID_PRODUCT_REFERENCE", "Category does not exist.", [{ field: "category", message: "Category does not exist." }]);
-  if (categoryRecord.parent) throw new AppError(422, "INVALID_PRODUCT_REFERENCE", "The main category cannot be a subcategory.", [{ field: "category", message: "Choose a main category." }]);
+  const result = await referencesExist({
+    ...(brand ? { brand } : {}),
+    ...(category ? { category } : {}),
+    ...(subcategory ? { subcategory } : {}),
+    mediaIds: [...new Set(mediaReferences.map(({ asset }) => asset))],
+  });
+  if (brand && !result.brand) throw new AppError(422, "INVALID_PRODUCT_REFERENCE", "Brand does not exist.", [{ field: "brand", message: "Brand does not exist." }]);
+  if (category) {
+    const categoryRecord = result.categories.get(category);
+    if (!categoryRecord) throw new AppError(422, "INVALID_PRODUCT_REFERENCE", "Category does not exist.", [{ field: "category", message: "Category does not exist." }]);
+    if (categoryRecord.parent) throw new AppError(422, "INVALID_PRODUCT_REFERENCE", "The main category cannot be a subcategory.", [{ field: "category", message: "Choose a main category." }]);
+  }
   if (subcategory) {
     const subcategoryRecord = result.categories.get(subcategory);
     if (!subcategoryRecord) throw new AppError(422, "INVALID_PRODUCT_REFERENCE", "Subcategory does not exist.", [{ field: "subcategory", message: "Subcategory does not exist." }]);
-    if (subcategoryRecord.parent !== category) throw new AppError(422, "INVALID_PRODUCT_REFERENCE", "Subcategory does not belong to the selected category.", [{ field: "subcategory", message: "Choose a subcategory from the selected category." }]);
+    if (!category || subcategoryRecord.parent !== category) throw new AppError(422, "INVALID_PRODUCT_REFERENCE", "Subcategory does not belong to the selected category.", [{ field: "subcategory", message: "Choose a subcategory from the selected category." }]);
   }
   const mediaKinds = new Map(result.media.map(({ _id, kind }) => [String(_id), kind]));
   for (const reference of mediaReferences) {
@@ -70,17 +140,19 @@ async function validateReferences(input: ProductInput, current?: Awaited<ReturnT
   }
 }
 
-async function syncVariants(productId: string, variants: VariantInput[]) {
+async function syncVariants(productId: string, productSku: string, variants: VariantInput[]) {
   const existing = await findVariantsForProduct(productId);
   const byId = new Map(existing.map((variant) => [String(variant._id), variant]));
   const retained = new Set<string>();
+  const usedSkus = new Set<string>();
 
   for (const input of variants) {
     if (input.id) {
       const variant = byId.get(input.id);
       if (!variant) throw new AppError(422, "INVALID_VARIANT", "A variant does not belong to this product.", [{ field: "variants", message: `Unknown variant ${input.id}.` }]);
       retained.add(input.id);
-      const fields = { ...input } as Record<string, unknown>;
+      const sku = await resolveUniqueVariantSku(productSku, input.attributes, input.sku ?? variant.sku, usedSkus, input.id);
+      const fields = { ...input, sku } as Record<string, unknown>;
       delete fields.id;
       const previousStock = variant.stock;
       Object.assign(variant, fields, { product: productId });
@@ -95,7 +167,8 @@ async function syncVariants(productId: string, variants: VariantInput[]) {
         }
       }
     } else {
-      await new ProductVariant({ ...input, product: productId } as Record<string, unknown>).save();
+      const sku = await resolveUniqueVariantSku(productSku, input.attributes, input.sku, usedSkus);
+      await new ProductVariant({ ...input, sku, product: productId } as Record<string, unknown>).save();
     }
   }
 
@@ -120,9 +193,24 @@ export async function getAdminProduct(id: string) {
 
 export async function createAdminProduct(input: CreateAdminProductInput) {
   await validateReferences(input);
-  const { variants, ...fields } = input;
+  const { variants, ...rawFields } = input;
+  const slug = await resolveUniqueSlug(rawFields.name, rawFields.slug);
+  const sku = await resolveUniqueSku(rawFields.name, rawFields.sku);
+  const fields = {
+    ...rawFields,
+    slug,
+    sku,
+    ...(rawFields.brand === null ? { brand: undefined } : {}),
+    ...(rawFields.category === null ? { category: undefined } : {}),
+    ...(rawFields.subcategory === null ? { subcategory: undefined } : {}),
+  };
   const product = new Product({ ...fields, hasVariants: variants.length > 0, stock: variants.length ? 0 : fields.stock });
-  const variantDocuments = variants.map((variant) => new ProductVariant({ ...variant, product: product._id }));
+  const usedVariantSkus = new Set<string>();
+  const variantDocuments = [];
+  for (const variant of variants) {
+    const variantSku = await resolveUniqueVariantSku(sku, variant.attributes, variant.sku, usedVariantSkus);
+    variantDocuments.push(new ProductVariant({ ...variant, sku: variantSku, product: product._id }));
+  }
   await Promise.all([product.validate(), ...variantDocuments.map((variant) => variant.validate())]);
   try {
     await product.save();
@@ -147,9 +235,15 @@ export async function updateAdminProduct(id: string, input: UpdateAdminProductIn
   if (!product) throw new AppError(404, "PRODUCT_NOT_FOUND", "Product was not found.");
   if (product.deletedAt) throw new AppError(409, "PRODUCT_DELETED", "Restore this product before editing it.");
   await validateReferences(input, product);
-  const { variants, ...fields } = input;
+  const { variants, brand, category, subcategory, ...rest } = input;
+  const fields: Record<string, unknown> = { ...rest };
+  if (rest.slug) fields.slug = await resolveUniqueSlug(rest.name ?? product.name, rest.slug, id);
+  if (rest.sku) fields.sku = await resolveUniqueSku(rest.name ?? product.name, rest.sku, id);
   const previousStock = product.stock;
   Object.assign(product, fields);
+  if (brand !== undefined) product.set("brand", brand ?? undefined);
+  if (category !== undefined) product.set("category", category ?? undefined);
+  if (subcategory !== undefined) product.set("subcategory", subcategory ?? undefined);
   if (variants) {
     product.hasVariants = variants.length > 0;
     if (variants.length) product.stock = 0;
@@ -165,7 +259,7 @@ export async function updateAdminProduct(id: string, input: UpdateAdminProductIn
         throw error;
       }
     }
-    if (variants) await syncVariants(id, variants);
+    if (variants) await syncVariants(id, product.sku, variants);
   } catch (error) {
     throw duplicateError(error) ?? error;
   }

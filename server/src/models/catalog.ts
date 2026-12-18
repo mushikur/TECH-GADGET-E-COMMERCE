@@ -40,8 +40,8 @@ const productSchema = new Schema({
   slug: { ...requiredText(220), lowercase: true, match: slugPattern },
   sku: { ...requiredText(64), uppercase: true, match: skuPattern },
   barcode: optionalText(80),
-  brand: objectId("Brand"),
-  category: objectId("Category"),
+  brand: objectId("Brand", false),
+  category: objectId("Category", false),
   subcategory: objectId("Category", false),
   shortDescription: optionalText(500),
   fullDescription: optionalText(20_000),
@@ -72,7 +72,7 @@ productSchema.pre("validate", function () {
   if (this.salePrice != null && this.salePrice > this.basePrice) this.invalidate("salePrice", "Sale price cannot exceed base price.");
   if (this.reservedStock > this.stock) this.invalidate("reservedStock", "Reserved stock cannot exceed stock.");
   if (this.hasVariants && (this.stock !== 0 || this.reservedStock !== 0)) this.invalidate("stock", "Products with variants keep stock on their variants only.");
-  if (this.subcategory && this.subcategory.equals(this.category)) this.invalidate("subcategory", "Subcategory must differ from category.");
+  if (this.subcategory && this.category && this.subcategory.equals(this.category)) this.invalidate("subcategory", "Subcategory must differ from category.");
 });
 productSchema.index({ slug: 1 }, { unique: true });
 productSchema.index({ sku: 1 }, { unique: true });

@@ -26,10 +26,19 @@ const returnNumber = () => `RTN-${new Date().toISOString().slice(0, 10).replaceA
 
 function publicAddress(address: Record<string, unknown> & { _id: unknown }) {
   return {
-    id: String(address._id), label: address.label, recipientName: address.recipientName, phone: address.phone,
-    locationId: String(address.location), locationCode: address.locationCodeSnapshot, locationLabel: address.locationLabelSnapshot,
-    line1: address.line1, ...(address.line2 ? { line2: address.line2 } : {}), area: address.area,
-    district: address.district, division: address.division, ...(address.postalCode ? { postalCode: address.postalCode } : {}),
+    id: String(address._id),
+    label: address.label,
+    recipientName: address.recipientName,
+    phone: address.phone,
+    ...(address.location ? { locationId: String(address.location) } : {}),
+    ...(address.locationCodeSnapshot ? { locationCode: address.locationCodeSnapshot } : {}),
+    ...(address.locationLabelSnapshot ? { locationLabel: address.locationLabelSnapshot } : {}),
+    line1: address.line1,
+    ...(address.line2 ? { line2: address.line2 } : {}),
+    ...(address.area ? { area: address.area } : {}),
+    ...(address.district ? { district: address.district } : {}),
+    ...(address.division ? { division: address.division } : {}),
+    ...(address.postalCode ? { postalCode: address.postalCode } : {}),
     isDefault: address.isDefault,
   };
 }
@@ -207,9 +216,15 @@ export async function createAddress(customerId: string, input: AddressInput) {
   const makeDefault = input.isDefault || existingCount === 0;
   if (makeDefault) await CustomerAddress.updateMany({ customer: customerId, isDefault: true }, { $set: { isDefault: false } });
   const address = await CustomerAddress.create({
-    customer: customerId, label: input.label, recipientName: input.recipientName, phone: input.phone,
-    ...(await locationSnapshot(input.locationId)), line1: input.line1, ...(input.line2 ? { line2: input.line2 } : {}),
-    ...(input.postalCode ? { postalCode: input.postalCode } : {}), isDefault: makeDefault,
+    customer: customerId,
+    label: input.label,
+    recipientName: input.recipientName,
+    phone: input.phone,
+    ...(input.locationId ? await locationSnapshot(input.locationId) : {}),
+    line1: input.line1,
+    ...(input.line2 ? { line2: input.line2 } : {}),
+    ...(input.postalCode ? { postalCode: input.postalCode } : {}),
+    isDefault: makeDefault,
   });
   return publicAddress(address.toObject() as unknown as Record<string, unknown> & { _id: unknown });
 }

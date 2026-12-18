@@ -76,7 +76,7 @@ export function ProductCard({
         ) : null}
 
         <div className={cn("flex min-w-0 flex-1 flex-col", compact ? "p-2.5 sm:p-4" : "p-4 sm:p-5")}>
-          <p className="text-[11px] font-bold uppercase tracking-[.15em] text-muted">{brand ? `${brand} · ${category}` : category}</p>
+          <p className={cn("text-[11px] font-bold uppercase tracking-[.15em] text-muted", compact && "line-clamp-1")}>{brand ? `${brand} · ${category}` : category}</p>
           <h3 className={cn("type-product mt-1.5 line-clamp-2 wrap-anywhere text-foreground", compact && "max-sm:text-sm")}>{detailsHref ? <Link className="storefront-card-link group-hover:underline" to={detailsHref}>{title}</Link> : title}</h3>
           <div className="mt-2 min-h-6">{rating !== undefined && rating > 0 ? <Rating value={rating} {...(reviewCount === undefined ? {} : { count: reviewCount })} /> : <span className="text-xs text-muted">{bn ? "নতুন সংযোজন" : "New to the collection"}</span>}</div>
           <div className="mt-3 flex flex-wrap items-end justify-between gap-2">

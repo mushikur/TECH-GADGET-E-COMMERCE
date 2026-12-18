@@ -38,7 +38,7 @@ export function SectionHeading({ eyebrow, title, body, action }: { eyebrow: stri
   </div>;
 }
 
-const collectionGrid = "grid grid-cols-2 gap-2.5 sm:gap-4 md:grid-cols-3 lg:grid-cols-4";
+const collectionGrid = "grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4";
 
 export function ProductRail({ id, eyebrow, title, body, products, loading, error, errorMessage, onRetry, wishlisted, added, onWishlist, onQuickAdd, onOrderNow, orderLabel, copy, viewAllHref, catalogGrid = false }: {
   id?: string; eyebrow: string; title: string; body?: string; products: StorefrontProduct[]; loading?: boolean; error?: boolean; errorMessage?: string; onRetry?: () => void;
@@ -53,10 +53,10 @@ export function ProductRail({ id, eyebrow, title, body, products, loading, error
     {loading ? <ProductRailSkeleton label={copy.loading} catalogGrid={catalogGrid} /> : null}
     {error && onRetry ? <ErrorState message={errorMessage ?? "The collection could not be loaded right now."} onRetry={onRetry} retryLabel={copy.retry} /> : null}
     {!loading && !error && products.length === 0 ? <Card className="grid min-h-44 place-items-center p-8 text-center text-muted">Fresh products are being curated for this collection.</Card> : null}
-    {!loading && !error && products.length > 0 ? <div className={catalogGrid ? collectionGrid : "scrollbar-hidden grid snap-x snap-mandatory grid-flow-col gap-4 overflow-x-auto pb-3 [grid-auto-columns:minmax(17rem,82vw)] sm:[grid-auto-columns:minmax(18rem,46vw)] lg:grid-flow-row lg:grid-cols-4 lg:overflow-visible lg:pb-0"}>
+    {!loading && !error && products.length > 0 ? <div className={collectionGrid}>
       {products.slice(0, catalogGrid ? 8 : 4).map((product) => {
         const image = product.images[0];
-        return <div key={product.id} className="min-w-0 snap-start"><ProductCard compact={catalogGrid}
+        return <div key={product.id} className="min-w-0"><ProductCard
           title={product.name} locale={locale} detailsHref={`/products/${product.slug}`} brand={product.brand.name} category={product.category.name}
           price={(product.salePrice ?? product.basePrice) / 100} {...(product.salePrice === undefined ? {} : { originalPrice: product.basePrice / 100 })}
           rating={product.rating} reviewCount={product.reviewCount} {...(image?.url ? { imageUrl: image.url } : {})} {...(image?.alt ? { imageAlt: image.alt } : {})} {...(image?.width ? { imageWidth: image.width } : {})} {...(image?.height ? { imageHeight: image.height } : {})}

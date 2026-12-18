@@ -10,14 +10,15 @@ import { IconButton } from "./icon-button";
 
 const backdrop = "fixed inset-0 z-50 bg-secondary/45 backdrop-blur-[3px] data-[state=open]:animate-in";
 
-export function Modal({ trigger, title, description, children, open, onOpenChange }: { trigger?: ReactNode; title: string; description?: string; children: ReactNode; open?: boolean; onOpenChange?: (open: boolean) => void }) {
+export function Modal({ trigger, title, description, children, open, onOpenChange, size = "default" }: { trigger?: ReactNode; title: string; description?: string; children: ReactNode; open?: boolean; onOpenChange?: (open: boolean) => void; size?: "default" | "lg" }) {
   const reducedMotion = useReducedMotion();
+  const widthClass = size === "lg" ? "w-[min(calc(100vw-2rem),56rem)]" : "w-[min(calc(100vw-2rem),32rem)]";
   return <Dialog.Root {...(open === undefined ? {} : { open })} {...(onOpenChange ? { onOpenChange } : {})}>
     {trigger ? <Dialog.Trigger asChild>{trigger}</Dialog.Trigger> : null}
     <Dialog.Portal>
       <Dialog.Overlay className={backdrop} />
       <Dialog.Content asChild>
-        <motion.div initial={reducedMotion ? false : "hidden"} animate="visible" variants={motionPresets.modal} transition={motionTransition} className="fixed left-1/2 top-1/2 z-50 w-[min(calc(100vw-2rem),32rem)] max-h-[min(85dvh,44rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-card border border-line bg-surface p-5 text-foreground shadow-overlay sm:p-7">
+        <motion.div initial={reducedMotion ? false : "hidden"} animate="visible" variants={motionPresets.modal} transition={motionTransition} className={`fixed left-1/2 top-1/2 z-50 ${widthClass} max-h-[min(88dvh,48rem)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-card border border-line bg-surface p-5 text-foreground shadow-overlay sm:p-7`}>
           <div className="flex items-start justify-between gap-4"><div><Dialog.Title className="text-xl font-semibold tracking-tight">{title}</Dialog.Title>{description ? <Dialog.Description className="mt-2 text-sm leading-6 text-muted">{description}</Dialog.Description> : null}</div><Dialog.Close asChild><IconButton label="Close dialog" tone="ghost"><X className="size-5" /></IconButton></Dialog.Close></div>
           <div className="mt-5">{children}</div>
         </motion.div>

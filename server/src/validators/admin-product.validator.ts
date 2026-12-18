@@ -18,7 +18,7 @@ const mediaReferenceSchema = z.object({
 const variantSchema = z.object({
   id: objectId.optional(),
   attributes: z.array(attributeSchema).min(1).max(12),
-  sku: z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9._-]{2,63}$/),
+  sku: z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9._-]{2,63}$/).optional(),
   barcode: optionalTrimmed(80),
   price: minorUnits,
   salePrice: minorUnits.optional(),
@@ -44,12 +44,12 @@ const variantSchema = z.object({
 
 const productFields = z.object({
   name: z.string().trim().min(1).max(200),
-  slug: z.string().trim().toLowerCase().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(220),
-  sku: z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9._-]{2,63}$/),
+  slug: z.string().trim().toLowerCase().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(220).optional(),
+  sku: z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9._-]{2,63}$/).optional(),
   barcode: optionalTrimmed(80),
-  brand: objectId,
-  category: objectId,
-  subcategory: objectId.optional(),
+  brand: objectId.nullable().optional(),
+  category: objectId.nullable().optional(),
+  subcategory: objectId.nullable().optional(),
   shortDescription: optionalTrimmed(500),
   fullDescription: optionalTrimmed(20_000),
   specifications: z.array(attributeSchema).max(100).default([]),
@@ -60,9 +60,9 @@ const productFields = z.object({
   }).strict().default({ durationMonths: 0 }),
   images: z.array(mediaReferenceSchema).max(20).default([]),
   videos: z.array(mediaReferenceSchema).max(10).default([]),
-  basePrice: minorUnits,
+  basePrice: minorUnits.default(0),
   salePrice: minorUnits.optional(),
-  costPrice: minorUnits,
+  costPrice: minorUnits.default(0),
   stock: minorUnits.default(0),
   weightGrams: z.number().int().positive().optional(),
   status: z.enum(["draft", "active", "disabled", "archived"]).default("draft"),
@@ -78,13 +78,13 @@ function validateProduct(input: z.infer<typeof productFields>, context: z.Refine
   if (input.salePrice !== undefined && input.salePrice > input.basePrice) {
     context.addIssue({ code: "custom", path: ["salePrice"], message: "Sale price cannot exceed base price." });
   }
-  if (input.subcategory === input.category) {
+  if (input.subcategory && input.category && input.subcategory === input.category) {
     context.addIssue({ code: "custom", path: ["subcategory"], message: "Subcategory must differ from category." });
   }
   if (input.variants.length > 0 && input.stock !== 0) {
     context.addIssue({ code: "custom", path: ["stock"], message: "Products with variants keep stock on their variants." });
   }
-  const variantSkus = input.variants.map(({ sku }) => sku);
+  const variantSkus = input.variants.map(({ sku }) => sku).filter((sku): sku is string => Boolean(sku));
   if (new Set(variantSkus).size !== variantSkus.length) {
     context.addIssue({ code: "custom", path: ["variants"], message: "Variant SKUs must be unique." });
   }

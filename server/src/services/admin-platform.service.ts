@@ -209,7 +209,11 @@ export async function updateHomepageBlock(id: string, input: Partial<CmsInput>) 
   const block = await repository.cmsForAdmin(id);
   if (!block) throw new AppError(404, "CMS_BLOCK_NOT_FOUND", "Homepage block was not found.");
   await validateCmsReferences(input);
-  Object.assign(block, input); await block.save(); return record(block.toObject());
+  const { media: mediaValue, ...rest } = input;
+  Object.assign(block, rest);
+  if (mediaValue !== undefined) block.set("media", mediaValue ?? undefined);
+  await block.save();
+  return record(block.toObject());
 }
 export async function deleteHomepageBlock(id: string) {
   const block = await repository.cmsForAdmin(id);

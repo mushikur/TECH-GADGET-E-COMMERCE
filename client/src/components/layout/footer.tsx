@@ -39,6 +39,7 @@ export function Footer() {
   });
 
   if (whatsapp) socials.push({ label: "WhatsApp", url: `https://wa.me/${whatsapp}`, Icon: socialIcons.whatsapp });
+  const hasContactInfo = Boolean(email || phone || footer?.address || footer?.details || whatsapp);
 
   function openDraft(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -72,7 +73,7 @@ export function Footer() {
         <Link to="/" className="inline-flex max-w-full flex-wrap items-center gap-2.5 rounded-lg text-lg font-bold"><StoreBrandMark logo={brand.logo} footer /><span className="wrap-anywhere">{brand.name}</span></Link>
         <p className="mt-3 max-w-xs text-sm leading-6 text-muted">{copy.tagline}</p>
       </div>
-      <section id="contact-us" aria-labelledby="footer-contact-heading" className="col-span-2 min-w-0 scroll-mt-32 sm:col-span-1">
+      {hasContactInfo ? <section id="contact-us" aria-labelledby="footer-contact-heading" className="col-span-2 min-w-0 scroll-mt-32 sm:col-span-1">
         <h2 id="footer-contact-heading" className="text-base font-bold">{copy.contact}</h2>
         <div className="mt-3 grid gap-3">
           {email ? <a href={`mailto:${email}`} className={contactLine}><Mail aria-hidden="true" className={contactIcon} /><span className="min-w-0 wrap-anywhere">{footer?.email}</span></a> : null}
@@ -92,10 +93,10 @@ export function Footer() {
             </div>
           </form>
         </details> : null}
-      </section>
+      </section> : null}
       <nav aria-label={copy.quickLinks} className="min-w-0">
         <h2 className="text-base font-bold">{copy.quickLinks}</h2>
-        <ul className="mt-3 grid gap-2.5">{links.map(([label, href]) => <li key={href}><Link to={href} className="rounded text-sm text-muted hover:text-primary hover:underline">{label}</Link></li>)}</ul>
+        <ul className="mt-2 grid">{links.map(([label, href]) => <li key={href}><Link to={href} className="inline-flex min-h-10 items-center rounded text-sm text-muted hover:text-primary hover:underline sm:min-h-8">{label}</Link></li>)}</ul>
       </nav>
       {socials.length ? <nav aria-label={copy.social} className="min-w-0">
         <h2 className="text-base font-bold">{copy.social}</h2>

@@ -108,14 +108,33 @@ export function HomePage() {
   const entries: Array<{ key: string; order: number; node: ReactNode }> = [];
   const add = (key: string, fallbackOrder: number, node: ReactNode) => { if (visible(key)) entries.push({ key, order: order(key, fallbackOrder), node }); };
 
-  const hero = sections.get("hero"); const heroCopy = hero?.content?.[locale]; const heroImage = hero?.media;
+  const hero = sections.get("hero");
+  const heroCopy = hero?.content?.[locale];
+  const heroImage = hero?.media;
+  const heroEyebrow = heroCopy ? heroCopy.eyebrow : text.heroEyebrow;
+  const heroDescription = heroCopy ? heroCopy.description : text.heroBody;
+  const heroPrimaryLabel = heroCopy ? heroCopy.ctaLabel : text.shop;
+  const heroSecondaryItem = hero?.items.find((entry) => entry.key === "secondary-cta");
+  const heroSecondaryHidden = Boolean(hero?.items.some((entry) => entry.key === "hide-secondary-cta"));
+  const heroSecondaryLabel = heroSecondaryHidden ? "" : (heroSecondaryItem?.[locale]?.title ?? text.categories[1]);
+  const heroSecondaryHref = heroSecondaryItem?.[locale]?.ctaLabel || "#categories";
+
   add("hero", 0, <section className="page-container pt-4 sm:pt-8">
     <div className="market-hero grid overflow-hidden rounded-[calc(var(--tc-radius)*1.6)] lg:grid-cols-[.83fr_1.17fr]">
       <motion.div initial={reducedMotion ? false : "hidden"} animate="visible" variants={motionPresets.fadeUp} transition={motionTransition} className="flex min-w-0 flex-col justify-center p-6 sm:p-10 lg:p-12">
-        <p className="market-hero-kicker text-xs font-semibold uppercase tracking-[.2em]">{heroCopy?.eyebrow ?? text.heroEyebrow}</p>
+        {heroEyebrow ? <p className="market-hero-kicker text-xs font-semibold uppercase tracking-[.2em]">{heroEyebrow}</p> : null}
         <h1 className="type-hero mt-4">{heroCopy?.title ?? text.heroTitle}{heroCopy ? null : <> <span>{text.heroAccent}</span></>}</h1>
-        <p className="market-hero-copy mt-4 max-w-md text-base leading-7">{heroCopy?.description ?? text.heroBody}</p>
-        <div className="mt-7 flex flex-wrap items-center gap-4"><SafeAction href={hero?.ctaHref ?? "/shop"}>{heroCopy?.ctaLabel ?? text.shop}</SafeAction><a className="min-h-11 content-center text-sm font-semibold underline underline-offset-4" href="#categories">{text.categories[1]}</a></div>
+        {heroDescription ? <p className="market-hero-copy mt-4 max-w-md text-base leading-7">{heroDescription}</p> : null}
+        {heroPrimaryLabel || heroSecondaryLabel ? (
+          <div className="mt-7 flex flex-wrap items-center gap-4">
+            {heroPrimaryLabel ? <SafeAction href={hero?.ctaHref ?? "/shop"}>{heroPrimaryLabel}</SafeAction> : null}
+            {heroSecondaryLabel ? (
+              heroSecondaryHref.startsWith("/") && !heroSecondaryHref.startsWith("/#")
+                ? <Link className="min-h-11 content-center text-sm font-semibold underline underline-offset-4" to={heroSecondaryHref}>{heroSecondaryLabel}</Link>
+                : <a className="min-h-11 content-center text-sm font-semibold underline underline-offset-4" href={heroSecondaryHref} {...(/^https?:\/\//i.test(heroSecondaryHref) ? { target: "_blank", rel: "noreferrer" } : {})}>{heroSecondaryLabel}</a>
+            ) : null}
+          </div>
+        ) : null}
       </motion.div>
       <div className="relative aspect-[16/9] overflow-hidden lg:aspect-auto">
         <img src={heroImage?.url ?? "/images/storefront/hero-ice-blue.webp"} alt={heroImage?.alt || "Luggage, knitwear, a makeup organizer, fitness gear and home and car accessories"} width={heroImage?.width ?? 1600} height={heroImage?.height ?? 900} fetchPriority="high" decoding="async" className="absolute inset-0 size-full object-cover object-center" />

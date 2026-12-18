@@ -5,9 +5,6 @@ import { appConfig } from "@/config/app";
 
 export const apiClient = axios.create({
   baseURL: appConfig.apiUrl,
-  headers: {
-    "Content-Type": "application/json",
-  },
   timeout: 10_000,
   withCredentials: true,
 });
@@ -22,6 +19,9 @@ export function setAccessToken(token: string | null) {
 apiClient.interceptors.request.use((request) => {
   if (accessToken) {
     request.headers.Authorization = `Bearer ${accessToken}`;
+  }
+  if (request.data instanceof FormData) {
+    request.headers.delete("Content-Type");
   }
 
   return request;

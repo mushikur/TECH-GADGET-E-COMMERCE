@@ -1,8 +1,15 @@
 import { returnReasons, returnStatuses } from "../models/account.js";
 import { z } from "zod";
 
+const normalizePhone = (value: string) => {
+  const compact = value.replace(/[\s()-]/g, "");
+  if (/^01\d{9}$/.test(compact)) return `+88${compact}`;
+  if (/^8801\d{9}$/.test(compact)) return `+${compact}`;
+  return compact;
+};
+
 const objectId = z.string().regex(/^[0-9a-fA-F]{24}$/, "Must be a valid ObjectId.");
-const phone = z.string().trim().regex(/^\+[1-9]\d{7,14}$/, "Use an international phone number, for example +8801…");
+const phone = z.string().trim().transform(normalizePhone).pipe(z.string().regex(/^\+[1-9]\d{7,14}$/, "Enter a valid phone number, for example 01712345678."));
 const orderNumber = z.string().trim().toUpperCase().regex(/^[A-Z0-9-]{6,40}$/);
 
 export const accountListQuerySchema = z.object({
@@ -21,8 +28,8 @@ export const addressInputSchema = z.object({
   label: z.string().trim().min(1).max(40),
   recipientName: z.string().trim().min(2).max(120),
   phone,
-  locationId: objectId,
-  line1: z.string().trim().min(3).max(200),
+  locationId: objectId.optional(),
+  line1: z.string().trim().min(5, "Enter your complete address.").max(200),
   line2: z.string().trim().max(200).optional(),
   postalCode: z.string().trim().max(20).optional(),
   isDefault: z.boolean().optional(),

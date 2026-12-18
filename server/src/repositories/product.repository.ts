@@ -60,15 +60,32 @@ export async function findPublicProducts(query: ProductListQuery) {
 
   let escapedSearch: string | undefined;
   if (query.q) {
-    escapedSearch = escapeRegex(query.q);
-    const taxonomy = await searchTaxonomyIds(query.q);
-    match.$or = [
-      { name: { $regex: escapedSearch, $options: "i" } },
-      { sku: { $regex: escapedSearch, $options: "i" } },
-      { tags: { $regex: escapedSearch, $options: "i" } },
-      ...(taxonomy.brands.length ? [{ brand: { $in: taxonomy.brands } }] : []),
-      ...(taxonomy.categories.length ? [{ category: { $in: taxonomy.categories } }, { subcategory: { $in: taxonomy.categories } }] : []),
-    ];
+    const trimmed = query.q.trim();
+    escapedSearch = escapeRegex(trimmed);
+    const terms = [...new Set(trimmed.split(/\s+/).filter(Boolean))].slice(0, 6);
+    const termClauses = await Promise.all(
+      terms.map(async (term) => {
+        const escapedTerm = escapeRegex(term);
+        const taxonomy = await searchTaxonomyIds(term);
+        return {
+          $or: [
+            { name: { $regex: escapedTerm, $options: "i" } },
+            { slug: { $regex: escapedTerm, $options: "i" } },
+            { sku: { $regex: escapedTerm, $options: "i" } },
+            { shortDescription: { $regex: escapedTerm, $options: "i" } },
+            { fullDescription: { $regex: escapedTerm, $options: "i" } },
+            { tags: { $regex: escapedTerm, $options: "i" } },
+            ...(taxonomy.brands.length ? [{ brand: { $in: taxonomy.brands } }] : []),
+            ...(taxonomy.categories.length ? [{ category: { $in: taxonomy.categories } }, { subcategory: { $in: taxonomy.categories } }] : []),
+          ],
+        };
+      }),
+    );
+    if (termClauses.length === 1) {
+      match.$or = termClauses[0]!.$or;
+    } else if (termClauses.length > 1) {
+      match.$and = termClauses;
+    }
   }
 
   const pipeline: PipelineStage[] = [
@@ -143,8 +160,8 @@ export const findPublicReviews = (productId: Types.ObjectId) => Review.find({ pr
 
 export async function findPublicProductContext(products: Array<{ _id: unknown; brand: unknown; category: unknown; subcategory?: unknown; images?: Array<{ asset: unknown }> }>) {
   const productIds = products.map((product) => product._id);
-  const brandIds = [...new Set(products.map((product) => String(product.brand)))];
-  const categoryIds = [...new Set(products.flatMap((product) => [String(product.category), ...(product.subcategory ? [String(product.subcategory)] : [])]))];
+  const brandIds = [...new Set(products.flatMap((product) => (product.brand ? [String(product.brand)] : [])))];
+  const categoryIds = [...new Set(products.flatMap((product) => [product.category, product.subcategory].filter(Boolean).map(String)))];
   const assetIds = [...new Set(products.flatMap((product) => product.images?.map((image) => String(image.asset)) ?? []))];
 
   const [brands, categories, media, variantStock, ratings] = await Promise.all([

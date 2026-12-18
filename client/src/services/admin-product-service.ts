@@ -21,9 +21,9 @@ export interface AdminProductRecord {
   slug: string;
   sku: string;
   barcode?: string;
-  brand: string;
-  category: string;
-  subcategory?: string;
+  brand?: string | null;
+  category?: string | null;
+  subcategory?: string | null;
   shortDescription?: string;
   fullDescription?: string;
   specifications: Array<{ name: string; value: string }>;
@@ -49,12 +49,12 @@ export interface AdminProductRecord {
 }
 
 export interface ProductPayload {
-  name: string; slug: string; sku: string; barcode?: string; brand: string; category: string; subcategory?: string;
+  name: string; slug?: string; sku?: string; barcode?: string; brand?: string | null; category?: string | null; subcategory?: string | null;
   shortDescription?: string; fullDescription?: string; specifications: Array<{ name: string; value: string }>;
   features: string[]; warranty: { durationMonths: number; terms?: string }; images: Array<{ asset: string; alt?: string; sortOrder: number }>;
   videos: Array<{ asset: string; alt?: string; sortOrder: number }>; basePrice: number; salePrice?: number; costPrice: number; stock: number; weightGrams?: number;
   status: ProductStatus; featured: boolean; bestseller: boolean; newArrival: boolean; tags: string[]; seo: { title?: string; description?: string };
-  variants: Array<Omit<ProductVariantRecord, "id"> & { id?: string }>;
+  variants: Array<Omit<ProductVariantRecord, "id" | "sku"> & { id?: string; sku?: string }>;
 }
 
 const unwrap = <T>(response: { data: { data: T } }) => response.data.data;

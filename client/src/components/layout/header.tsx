@@ -1,6 +1,7 @@
-import { Heart, Languages, Menu, Moon, Search, ShoppingBag, Sun, UserRound } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { Heart, Languages, Menu, Moon, Package, Search, ShoppingBag, Sun, UserRound, X } from "lucide-react";
 import { motion, useReducedMotion } from "framer-motion";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 
 import { Button } from "@/components/ui/button";
@@ -16,43 +17,114 @@ import { StoreContactLinks } from "@/components/layout/store-contact-links";
 import { StoreBrandMark } from "@/components/layout/store-brand-mark";
 import { useCart } from "@/hooks/use-cart";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { formatMoney } from "@/lib/money";
+import { getDiscoveryProducts } from "@/services/discovery-service";
 
 function StoreSearch() {
   const { locale } = useLocale();
+  const bn = locale === "bn";
+  const numberLocale = bn ? "bn-BD" : "en-BD";
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const onShop = pathname === "/shop" || pathname === "/shop/";
-  const query = onShop ? new URLSearchParams(search).get("q") ?? "" : "";
-  const [draft, setDraft] = useState({ query, text: query });
-  const settled = useDebouncedValue(draft);
-  if (draft.query !== query) setDraft({ query, text: query });
+  const urlQuery = onShop ? new URLSearchParams(search).get("q") ?? "" : "";
+  const [text, setText] = useState(urlQuery);
+  const [open, setOpen] = useState(false);
+  const lastUrlQueryRef = useRef(urlQuery);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const debouncedText = useDebouncedValue(text.trim(), 250);
 
   useEffect(() => {
-    if (!onShop || settled !== draft || settled.query !== query) return;
-    const text = settled.text.trim();
-    if (text === query || text.length === 1) return;
+    if (lastUrlQueryRef.current !== urlQuery) {
+      lastUrlQueryRef.current = urlQuery;
+      setText(urlQuery);
+    }
+  }, [urlQuery]);
+
+  useEffect(() => {
+    function handlePointerDown(event: MouseEvent) {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handlePointerDown);
+    return () => document.removeEventListener("mousedown", handlePointerDown);
+  }, []);
+
+  useEffect(() => {
+    if (!onShop || text.trim() !== debouncedText || debouncedText === urlQuery) return;
     const params = new URLSearchParams(search);
-    if (text) params.set("q", text);
+    if (debouncedText) params.set("q", debouncedText);
     else params.delete("q");
     params.delete("page");
-    void navigate({ pathname: "/shop", search: params.toString() }, { replace: true, preventScrollReset: true });
-  }, [draft, navigate, onShop, query, search, settled]);
+    lastUrlQueryRef.current = debouncedText;
+    const nextSearch = params.toString();
+    void navigate({ pathname: "/shop", search: nextSearch ? `?${nextSearch}` : "" }, { replace: true, preventScrollReset: true });
+  }, [debouncedText, navigate, onShop, search, text, urlQuery]);
+
+  const suggestions = useQuery({
+    queryKey: ["header-search", debouncedText],
+    queryFn: () => getDiscoveryProducts({ q: debouncedText, limit: 6, sort: "relevance" }),
+    enabled: Boolean(open && !onShop && debouncedText.length >= 1),
+    staleTime: 30_000,
+  });
+
+  function navigateToShop(queryText: string) {
+    const trimmed = queryText.trim();
+    const params = new URLSearchParams(onShop ? search : "");
+    if (trimmed) params.set("q", trimmed);
+    else params.delete("q");
+    params.delete("page");
+    lastUrlQueryRef.current = trimmed;
+    setOpen(false);
+    const nextSearch = params.toString();
+    void navigate({ pathname: "/shop", search: nextSearch ? `?${nextSearch}` : "" }, { replace: onShop, preventScrollReset: onShop });
+  }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const text = draft.text.trim();
-    if (text.length === 1 || (!text && !onShop)) return;
-    const params = new URLSearchParams(onShop ? search : "");
-    if (text) params.set("q", text);
-    else params.delete("q");
-    params.delete("page");
-    void navigate({ pathname: "/shop", search: params.toString() }, { replace: onShop, preventScrollReset: onShop });
+    navigateToShop(text);
   }
 
-  return <form onSubmit={submit} role="search" className="col-span-2 col-start-1 row-start-2 flex min-w-0 w-full items-center rounded-lg border border-line bg-background focus-within:ring-2 focus-within:ring-primary lg:col-span-1 lg:col-start-2 lg:row-start-1">
-    <input type="search" name="q" minLength={2} maxLength={80} value={draft.text} onChange={(event) => setDraft({ query, text: event.target.value })} aria-label={locale === "bn" ? "পণ্য খুঁজুন" : "Search products"} placeholder={locale === "bn" ? "পণ্য, ব্র্যান্ড বা পণ্যের কোড" : "Search products, brands or SKU"} className="min-w-0 flex-1 rounded-l-lg bg-transparent px-3 py-2 text-sm focus:outline-none" />
-    <button type="submit" aria-label={locale === "bn" ? "খুঁজুন" : "Search"} className="grid min-h-10 min-w-11 shrink-0 place-items-center rounded-r-lg text-primary hover:bg-accent/30"><Search aria-hidden="true" className="size-4" /></button>
-  </form>;
+  const showDropdown = open && !onShop && text.trim().length >= 1;
+
+  return <div ref={containerRef} className="relative col-span-2 col-start-1 row-start-2 min-w-0 w-full lg:col-span-1 lg:col-start-2 lg:row-start-1">
+    <form onSubmit={submit} role="search" className="flex min-w-0 w-full items-center rounded-lg border border-line bg-background focus-within:ring-2 focus-within:ring-primary">
+      <input
+        type="search"
+        name="q"
+        maxLength={80}
+        value={text}
+        onFocus={() => setOpen(true)}
+        onKeyDown={(event) => { if (event.key === "Escape") setOpen(false); }}
+        onChange={(event) => { setText(event.target.value); setOpen(true); }}
+        aria-label={bn ? "পণ্য খুঁজুন" : "Search products"}
+        placeholder={bn ? "পণ্য, ব্র্যান্ড বা পণ্যের কোড" : "Search products, brands or SKU"}
+        className="min-w-0 flex-1 rounded-l-lg bg-transparent px-3 py-2 text-sm focus:outline-none focus-visible:outline-none [&::-webkit-search-cancel-button]:hidden"
+      />
+      {text ? <button type="button" onClick={() => { setText(""); if (onShop) navigateToShop(""); }} aria-label={bn ? "খোঁজা মুছুন" : "Clear search"} className="grid size-8 shrink-0 place-items-center text-muted hover:text-foreground"><X aria-hidden="true" className="size-4" /></button> : null}
+      <button type="submit" aria-label={bn ? "খুঁজুন" : "Search"} className="grid min-h-10 min-w-11 shrink-0 place-items-center rounded-r-lg text-primary hover:bg-accent/30"><Search aria-hidden="true" className="size-4" /></button>
+    </form>
+    {showDropdown ? <div role="listbox" aria-label={bn ? "খোঁজার ফলাফল" : "Search suggestions"} className="absolute left-0 right-0 top-[calc(100%+0.375rem)] z-50 max-h-96 overflow-y-auto rounded-card border border-line bg-surface p-2 shadow-overlay">
+      {suggestions.isFetching && !suggestions.data ? <p className="p-3 text-sm text-muted">{bn ? "খোঁজা হচ্ছে…" : "Searching…"}</p> : suggestions.isError ? <p className="p-3 text-sm text-error">{bn ? "খোঁজ করতে সমস্যা হয়েছে।" : "Could not load search results."}</p> : suggestions.data?.products.length ? <div className="grid gap-1">
+        {suggestions.data.products.map((product) => {
+          const image = product.images[0];
+          const price = product.salePrice ?? product.basePrice;
+          return <Link key={product.id} to={`/products/${product.slug}`} onClick={() => setOpen(false)} className="flex items-center gap-3 rounded-lg px-2.5 py-2 text-sm transition hover:bg-accent/25">
+            {image ? <img src={image.url} alt="" className="size-10 shrink-0 rounded-md border border-line object-cover" /> : <span className="grid size-10 shrink-0 place-items-center rounded-md bg-accent/25"><Package aria-hidden="true" className="size-4 text-primary" /></span>}
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-semibold text-foreground">{product.name}</span>
+              <span className="block truncate text-xs text-muted">{product.brand.name}</span>
+            </span>
+            <span className="shrink-0 text-sm font-semibold text-primary">{formatMoney(price, numberLocale)}</span>
+          </Link>;
+        })}
+        <button type="button" onClick={() => navigateToShop(text)} className="mt-1 w-full rounded-lg border-t border-line px-3 py-2 text-center text-xs font-semibold text-primary hover:bg-accent/20">
+          {bn ? `"${text.trim()}" এর সব ফলাফল দেখুন (${suggestions.data.pagination.total.toLocaleString(numberLocale)})` : `View all ${suggestions.data.pagination.total.toLocaleString(numberLocale)} results for "${text.trim()}"`}
+        </button>
+      </div> : <p className="p-3 text-sm text-muted">{bn ? "কোনো পণ্য পাওয়া যায়নি।" : "No products matched your search."}</p>}
+    </div> : null}
+  </div>;
 }
 
 export function Header() {
@@ -82,10 +154,10 @@ export function Header() {
         <Button variant="ghost" size="sm" onClick={toggleLocale} aria-label={messages.common.language}><Languages className="size-4" aria-hidden="true" /><span className="hidden xl:inline">{messages.common.language}</span></Button>
       </div>
 
-      <div className="col-start-2 row-start-1 flex shrink-0 items-center gap-1 lg:hidden">
-        <IconButton label={messages.common.language} tone="ghost" className="size-9" onClick={toggleLocale}><Languages aria-hidden="true" className="size-4" /></IconButton>
-        <Button variant="ghost" size="sm" onClick={() => setCartOpen(true)} aria-label={`${messages.nav.cart}${cart?.itemCount ? `, ${cart.itemCount} items` : ""}`}><span className="relative"><ShoppingBag className="size-5" />{cart?.itemCount ? <span className="absolute -right-2.5 -top-2 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-[9px] leading-4 text-primary-foreground">{Math.min(cart.itemCount, 99)}</span> : null}</span></Button>
-        <Drawer title={messages.nav.menu} trigger={<IconButton label={messages.nav.menu} tone="ghost"><Menu className="size-5" /></IconButton>}>
+      <div className="col-start-2 row-start-1 flex shrink-0 items-center gap-0.5 lg:hidden">
+        <IconButton label={messages.common.language} tone="ghost" className="size-11" onClick={toggleLocale}><Languages aria-hidden="true" className="size-4" /></IconButton>
+        <Button variant="ghost" size="sm" className="min-h-11 px-2.5" onClick={() => setCartOpen(true)} aria-label={`${messages.nav.cart}${cart?.itemCount ? `, ${cart.itemCount} items` : ""}`}><span className="relative"><ShoppingBag className="size-5" />{cart?.itemCount ? <span className="absolute -right-2.5 -top-2 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-[9px] leading-4 text-primary-foreground">{Math.min(cart.itemCount, 99)}</span> : null}</span></Button>
+        <Drawer title={messages.nav.menu} trigger={<IconButton label={messages.nav.menu} tone="ghost" className="size-11"><Menu className="size-5" /></IconButton>}>
           {(close) => <nav className="grid gap-2" aria-label="Mobile navigation">
             <Button asChild variant="ghost" className="justify-start"><Link to="/shop" onClick={close}><ShoppingBag className="size-4" />{messages.nav.shop}</Link></Button>
             <Button asChild variant="ghost" className="justify-start"><Link to="/#categories" onClick={close}><Search className="size-4" />{messages.nav.categories}</Link></Button>
@@ -99,9 +171,9 @@ export function Header() {
       </div>
     </div>
     <div className="border-t border-line bg-secondary text-secondary-foreground"><nav aria-label={locale === "bn" ? "দোকানের নেভিগেশন" : "Store navigation"} className="page-container flex flex-wrap items-center gap-x-5 text-xs font-semibold sm:gap-x-8 sm:text-sm">
-      <Link className="rounded-sm py-2 hover:underline focus-visible:outline-current" to="/shop">{messages.nav.shop}</Link>
-      <Link className="rounded-sm py-2 hover:underline focus-visible:outline-current" to="/#categories">{messages.nav.categories}</Link>
-      <Link className="rounded-sm py-2 hover:underline focus-visible:outline-current" to="/shop?minDiscountPercent=20">{messages.nav.deals}</Link>
+      <Link className="inline-flex min-h-11 items-center rounded-sm hover:underline focus-visible:outline-current lg:min-h-9" to="/shop">{messages.nav.shop}</Link>
+      <Link className="inline-flex min-h-11 items-center rounded-sm hover:underline focus-visible:outline-current lg:min-h-9" to="/#categories">{messages.nav.categories}</Link>
+      <Link className="inline-flex min-h-11 items-center rounded-sm hover:underline focus-visible:outline-current lg:min-h-9" to="/shop?minDiscountPercent=20">{messages.nav.deals}</Link>
     </nav></div>
   </motion.header><CartDrawer /></>;
 }
