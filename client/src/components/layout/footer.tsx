@@ -117,7 +117,16 @@ export function Footer() {
     <div className="border-t border-line bg-secondary text-secondary-foreground">
       <div className="page-container flex flex-wrap items-center justify-center gap-x-4 gap-y-1 py-4 text-center text-xs">
         <p>© {new Date().getFullYear()} {brand.name}. {copy.rights}</p>
-        <p>{copy.designCredit} <strong className="font-semibold">UniSoft Solution</strong></p>
+        <p>
+          <a
+            href="https://unisoftsolution.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="underline-offset-4 hover:underline"
+          >
+            Developed by <strong className="font-semibold">Unisoft Solution</strong>
+          </a>
+        </p>
       </div>
     </div>
   </footer>;
