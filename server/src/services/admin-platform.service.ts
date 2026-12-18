@@ -307,6 +307,11 @@ export async function updateSettings(input: SettingsUpdateInput) {
   const current = await editableSettings();
   const { footer, ...settings } = input;
   Object.assign(current, settings);
+  if (settings.logo === null && settings.logoDisplay === undefined) {
+    current.set("logoDisplay", "text");
+  } else if (settings.logo && settings.logoDisplay === undefined && current.logoDisplay === "text") {
+    current.set("logoDisplay", "image-and-text");
+  }
   if (footer) {
     const previous = current.toObject().footer;
     const { socialLinks, ...contact } = footer;

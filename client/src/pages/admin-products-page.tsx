@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Archive, Copy, Edit3, PackagePlus, Power, RotateCcw, Trash2 } from "lucide-react";
+import { ChevronDown, Edit3, PackagePlus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
 
@@ -19,15 +19,87 @@ import { getErrorMessage } from "@/utils/get-error-message";
 
 const tones: Record<ProductStatus, "neutral" | "success" | "warning" | "error"> = { draft: "neutral", active: "success", disabled: "warning", archived: "error" };
 
-function Actions({ product, busy, run }: { product: AdminProductRecord; busy: boolean; run: (action: "archive" | "restore" | "enable" | "disable" | "duplicate" | "delete") => void }) {
+type RowAction = "archive" | "restore" | "enable" | "disable" | "duplicate" | "delete";
+
+function Actions({ product, busy, run }: { product: AdminProductRecord; busy: boolean; run: (action: RowAction) => void }) {
   const deleted = Boolean(product.deletedAt);
-  return <div className="flex flex-wrap gap-2">
-    <Button asChild size="sm" variant="outline"><Link to={`/admin/products/${product.id}/edit`}><Edit3 className="size-3.5" />Edit</Link></Button>
-    {!deleted ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => run("duplicate")}><Copy className="size-3.5" />Duplicate</Button> : null}
-    {deleted ? <Button size="sm" variant="outline" disabled={busy} onClick={() => run("restore")}><RotateCcw className="size-3.5" />Restore</Button> : product.status === "active" ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => run("disable")}><Power className="size-3.5" />Disable</Button> : <Button size="sm" variant="ghost" disabled={busy} onClick={() => run("enable")}><Power className="size-3.5" />Enable</Button>}
-    {!deleted && product.status !== "archived" ? <Button size="sm" variant="ghost" disabled={busy} onClick={() => run("archive")}><Archive className="size-3.5" />Archive</Button> : null}
-    {!deleted ? <ConfirmationDialog trigger={<Button size="sm" variant="ghost" disabled={busy}><Trash2 className="size-3.5" />Delete</Button>} title="Safely delete this product?" description="The product will disappear from the storefront but remain recoverable. Historical order snapshots will not change." confirmLabel="Delete safely" onConfirm={() => run("delete")} /> : null}
-  </div>;
+  const [selectedAction, setSelectedAction] = useState<RowAction | "">("");
+
+  const options: Array<{ value: RowAction; label: string }> = deleted
+    ? [{ value: "restore", label: "Restore" }]
+    : [
+        { value: "duplicate", label: "Duplicate" },
+        product.status === "active"
+          ? { value: "disable", label: "Disable" }
+          : { value: "enable", label: "Enable" },
+        ...(product.status !== "archived" ? [{ value: "archive" as const, label: "Archive" }] : []),
+        { value: "delete", label: "Delete" },
+      ];
+
+  function applyAction() {
+    if (!selectedAction || busy || selectedAction === "delete") return;
+    const action = selectedAction;
+    setSelectedAction("");
+    run(action);
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 lg:flex-nowrap">
+      <Button asChild size="sm" variant="outline" className="shrink-0">
+        <Link to={`/admin/products/${product.id}/edit`}>
+          <Edit3 className="size-3.5" />Edit
+        </Link>
+      </Button>
+      <div className="relative shrink-0">
+        <select
+          aria-label={`Choose action for ${product.name}`}
+          value={selectedAction}
+          disabled={busy}
+          onChange={(event) => setSelectedAction(event.target.value as RowAction | "")}
+          className="theme-control h-9 w-32 cursor-pointer appearance-none pl-3 pr-8 text-xs font-medium text-foreground disabled:opacity-50"
+        >
+          <option value="">Action…</option>
+          {options.map((option) => (
+            <option key={option.value} value={option.value}>{option.label}</option>
+          ))}
+        </select>
+        <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted" aria-hidden="true" />
+      </div>
+      {selectedAction === "delete" ? (
+        <ConfirmationDialog
+          trigger={
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="shrink-0 border-error/40 text-error hover:border-error hover:bg-error/10"
+              disabled={busy}
+            >
+              Apply
+            </Button>
+          }
+          title={`Delete "${product.name}"?`}
+          description="This product will disappear from the storefront but remain recoverable. Historical order snapshots will not change."
+          confirmLabel="Delete product"
+          onConfirm={() => {
+            setSelectedAction("");
+            run("delete");
+          }}
+        />
+      ) : (
+        <Button
+          type="button"
+          size="sm"
+          variant="secondary"
+          className="shrink-0"
+          disabled={busy || !selectedAction}
+          onClick={applyAction}
+        >
+          Apply
+        </Button>
+      )}
+    </div>
+  );
 }
 
 export function AdminProductsPage() {
@@ -147,9 +219,9 @@ export function AdminProductsPage() {
         const isSelected = selectedIds.has(product.id);
         return <Card key={product.id} className={`p-5 ${isSelected ? "border-primary/60 bg-accent/10" : ""}`}><div className="flex items-start justify-between gap-3"><div className="flex min-w-0 items-start gap-3">{!product.deletedAt ? <input type="checkbox" checked={isSelected} onChange={() => toggleOne(product.id)} disabled={bulkDeleting} aria-label={`Select ${product.name}`} className="mt-1 size-4 shrink-0 rounded border-line accent-primary" /> : null}<div className="min-w-0"><Link to={`/admin/products/${product.id}/edit`} className="block wrap-anywhere font-semibold text-primary hover:underline">{product.name}</Link><p className="mt-1 text-xs text-muted">{product.sku}</p></div></div><Badge tone={product.deletedAt ? "error" : tones[product.status]}>{product.deletedAt ? "deleted" : product.status}</Badge></div><PriceDisplay className="mt-4" amount={(product.salePrice ?? product.basePrice) / 100} {...(product.salePrice === undefined ? {} : { originalAmount: product.basePrice / 100 })} /><div className="mt-5 border-t border-line pt-4"><Actions product={product} busy={busyId === product.id || bulkDeleting} run={(action) => void run(product, action)} /></div></Card>;
       })}</div>
-      <Card className="hidden overflow-x-auto lg:block"><table className="w-full min-w-[860px] border-collapse text-left"><thead><tr className="border-b border-line text-xs uppercase tracking-[.12em] text-muted"><th className="w-12 px-4 py-4">{selectableItems.length > 0 ? <input type="checkbox" checked={allSelected} onChange={toggleAll} disabled={bulkDeleting} aria-label="Select all products" className="size-4 rounded border-line accent-primary" /> : null}</th><th className="px-5 py-4">Product</th><th className="px-5 py-4">Price</th><th className="px-5 py-4">Stock</th><th className="px-5 py-4">Status</th><th className="px-5 py-4">Actions</th></tr></thead><tbody>{data.items.map((product) => {
+      <Card className="hidden overflow-x-auto lg:block"><table className="w-full min-w-[920px] border-collapse text-left"><thead><tr className="border-b border-line text-xs uppercase tracking-[.12em] text-muted"><th className="w-12 px-4 py-4">{selectableItems.length > 0 ? <input type="checkbox" checked={allSelected} onChange={toggleAll} disabled={bulkDeleting} aria-label="Select all products" className="size-4 rounded border-line accent-primary" /> : null}</th><th className="whitespace-nowrap px-4 py-4">Product</th><th className="whitespace-nowrap px-4 py-4">Price</th><th className="whitespace-nowrap px-4 py-4">Stock</th><th className="whitespace-nowrap px-4 py-4">Status</th><th className="whitespace-nowrap px-4 py-4">Actions</th></tr></thead><tbody>{data.items.map((product) => {
         const isSelected = selectedIds.has(product.id);
-        return <tr key={product.id} className={`border-b border-line/70 last:border-0 ${isSelected ? "bg-accent/10" : ""}`}><td className="px-4 py-4">{!product.deletedAt ? <input type="checkbox" checked={isSelected} onChange={() => toggleOne(product.id)} disabled={bulkDeleting} aria-label={`Select ${product.name}`} className="size-4 rounded border-line accent-primary" /> : null}</td><td className="px-5 py-4"><Link to={`/admin/products/${product.id}/edit`} className="font-semibold text-primary hover:underline">{product.name}</Link><p className="mt-1 text-xs text-muted">{product.sku}</p></td><td className="px-5 py-4"><PriceDisplay amount={(product.salePrice ?? product.basePrice) / 100} {...(product.salePrice === undefined ? {} : { originalAmount: product.basePrice / 100 })} /></td><td className="px-5 py-4 text-sm">{product.stock}</td><td className="px-5 py-4"><Badge tone={product.deletedAt ? "error" : tones[product.status]}>{product.deletedAt ? "deleted" : product.status}</Badge></td><td className="px-5 py-4"><Actions product={product} busy={busyId === product.id || bulkDeleting} run={(action) => void run(product, action)} /></td></tr>;
+        return <tr key={product.id} className={`border-b border-line/70 last:border-0 ${isSelected ? "bg-accent/10" : ""}`}><td className="w-12 px-4 py-4">{!product.deletedAt ? <input type="checkbox" checked={isSelected} onChange={() => toggleOne(product.id)} disabled={bulkDeleting} aria-label={`Select ${product.name}`} className="size-4 rounded border-line accent-primary" /> : null}</td><td className="min-w-[14rem] px-4 py-4"><Link to={`/admin/products/${product.id}/edit`} className="font-semibold text-primary hover:underline">{product.name}</Link><p className="mt-1 text-xs text-muted">{product.sku}</p></td><td className="whitespace-nowrap px-4 py-4"><PriceDisplay amount={(product.salePrice ?? product.basePrice) / 100} {...(product.salePrice === undefined ? {} : { originalAmount: product.basePrice / 100 })} /></td><td className="whitespace-nowrap px-4 py-4 text-sm">{product.stock}</td><td className="whitespace-nowrap px-4 py-4"><Badge tone={product.deletedAt ? "error" : tones[product.status]}>{product.deletedAt ? "deleted" : product.status}</Badge></td><td className="px-4 py-4"><Actions product={product} busy={busyId === product.id || bulkDeleting} run={(action) => void run(product, action)} /></td></tr>;
       })}</tbody></table></Card>
       <div className="mt-6 flex justify-end"><Pagination page={data.pagination.page} pageCount={data.pagination.totalPages} onPageChange={(nextPage) => { setPage(nextPage); setSelectedIds(new Set()); }} /></div>
     </>}

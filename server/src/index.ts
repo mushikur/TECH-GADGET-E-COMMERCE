@@ -3,10 +3,15 @@ import { createServer } from "node:http";
 import { createApp } from "./app.js";
 import { connectToDatabase, disconnectFromDatabase } from "./config/database.js";
 import { env } from "./config/env.js";
+import { seedDefaultStorefront } from "./seeds/default-storefront.js";
 import { logger } from "./utils/logger.js";
 
 async function startServer() {
   await connectToDatabase();
+  const seedResult = await seedDefaultStorefront();
+  if (seedResult.seeded) {
+    logger.info(seedResult, "Seeded default storefront settings and homepage");
+  }
 
   const app = createApp();
   const server = createServer(app);

@@ -9,7 +9,7 @@ export function Badge({ className, tone = "neutral", ...props }: HTMLAttributes<
     warning: "bg-warning/10 text-warning",
     error: "bg-error/10 text-error",
   };
-  return <span className={cn("inline-flex min-h-6 items-center rounded-full px-2.5 py-0.5 text-xs font-semibold", tones[tone], className)} {...props} />;
+  return <span className={cn("inline-flex min-h-6 items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold", tones[tone], className)} {...props} />;
 }
 
 export function DiscountBadge({ percent, className }: { percent: number; className?: string }) {

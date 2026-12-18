@@ -8,7 +8,7 @@ import { defaultTheme, type ThemeConfig, type ThemePalette } from "@/theme/confi
 import { ThemeProvider } from "@/theme/theme-context";
 
 const fallback: WebsiteCustomization = {
-  brand: { name: appConfig.name, defaultLocale: "bn", logo: null, favicon: null },
+  brand: { name: appConfig.name, defaultLocale: "bn", showLanguageToggle: true, logo: null, logoDisplay: "text", favicon: null },
   theme: null,
   homepage: { sections: [] },
 };

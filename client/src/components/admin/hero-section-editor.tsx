@@ -1,16 +1,75 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Images, ImageUp, RotateCcw, Save, Sparkles } from "lucide-react";
+import { ChevronDown, ChevronUp, Images, ImageUp, Plus, Save, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
 import { Notice } from "@/components/admin/admin-resource-pages";
 import { MediaPickerModal } from "@/components/admin/media-picker-modal";
+import { DEFAULT_HERO_SLIDES } from "@/components/storefront/hero-carousel";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { Checkbox, Input, Textarea } from "@/components/ui/form-controls";
-import { homeContent } from "@/i18n/home-content";
+import { Checkbox, Input } from "@/components/ui/form-controls";
+import { cn } from "@/lib/cn";
 import { publishStorefrontCustomization } from "@/lib/storefront-customization-cache";
 import { adminPlatformService, type AdminCmsBlock, type AdminCmsItem, type AdminMedia } from "@/services/admin-platform-service";
 import { getErrorMessage } from "@/utils/get-error-message";
+
+interface SlideDraft {
+  key: string;
+  imageUrl: string;
+  ctaHref: string;
+  enEyebrow: string;
+  enTitle: string;
+  enCta: string;
+  bnEyebrow: string;
+  bnTitle: string;
+  bnCta: string;
+}
+
+function initialSlides(hero: AdminCmsBlock | undefined, media: AdminMedia[]): SlideDraft[] {
+  const existing = (hero?.items ?? []).filter((item) => item.icon === "slide" || item.key.startsWith("slide-"));
+  if (existing.length > 0) {
+    return existing.map((item, index) => ({
+      key: item.key,
+      imageUrl: item.imageUrl || DEFAULT_HERO_SLIDES.en[index % DEFAULT_HERO_SLIDES.en.length]!.imageUrl,
+      ctaHref: item.ctaHref || "/shop",
+      enEyebrow: item.en.eyebrow ?? "",
+      enTitle: item.en.title,
+      enCta: item.en.ctaLabel ?? "",
+      bnEyebrow: item.bn.eyebrow ?? "",
+      bnTitle: item.bn.title,
+      bnCta: item.bn.ctaLabel ?? "",
+    }));
+  }
+
+  if (hero?.translations?.en.title || hero?.media) {
+    const heroMedia = media.find((item) => item.id === hero.media);
+    return [{
+      key: "slide-1",
+      imageUrl: heroMedia?.publicUrl ?? DEFAULT_HERO_SLIDES.en[0]!.imageUrl,
+      ctaHref: hero.ctaHref ?? "/shop",
+      enEyebrow: hero.translations?.en.eyebrow ?? "",
+      enTitle: hero.translations?.en.title ?? DEFAULT_HERO_SLIDES.en[0]!.title,
+      enCta: hero.translations?.en.ctaLabel ?? DEFAULT_HERO_SLIDES.en[0]!.ctaLabel ?? "Shop now",
+      bnEyebrow: hero.translations?.bn.eyebrow ?? "",
+      bnTitle: hero.translations?.bn.title ?? DEFAULT_HERO_SLIDES.bn[0]!.title,
+      bnCta: hero.translations?.bn.ctaLabel ?? DEFAULT_HERO_SLIDES.bn[0]!.ctaLabel ?? "এখনই কিনুন",
+    }];
+  }
+
+  return DEFAULT_HERO_SLIDES.en.map((enSlide, index) => {
+    const bnSlide = DEFAULT_HERO_SLIDES.bn[index] ?? enSlide;
+    return {
+      key: enSlide.key,
+      imageUrl: enSlide.imageUrl,
+      ctaHref: enSlide.ctaHref ?? "/shop",
+      enEyebrow: enSlide.eyebrow ?? "",
+      enTitle: enSlide.title,
+      enCta: enSlide.ctaLabel ?? "Shop now",
+      bnEyebrow: bnSlide.eyebrow ?? "",
+      bnTitle: bnSlide.title,
+      bnCta: bnSlide.ctaLabel ?? "এখনই কিনুন",
+    };
+  });
+}
 
 export function HeroSectionEditor({
   hero,
@@ -22,98 +81,114 @@ export function HeroSectionEditor({
   onSaved: () => Promise<unknown>;
 }) {
   const queryClient = useQueryClient();
-  const secondaryItem = hero?.items?.find((entry) => entry.key === "secondary-cta");
-  const secondaryHidden = Boolean(hero?.items?.some((entry) => entry.key === "hide-secondary-cta"));
-
   const [enabled, setEnabled] = useState(hero?.enabled ?? true);
-  const [selectedMediaId, setSelectedMediaId] = useState(hero?.media ?? "");
-  const [pickedMedia, setPickedMedia] = useState<AdminMedia>();
-  const [mediaPickerOpen, setMediaPickerOpen] = useState(false);
-  const [uploading, setUploading] = useState(false);
-
-  const [enEyebrow, setEnEyebrow] = useState(hero?.translations?.en.eyebrow ?? homeContent.en.heroEyebrow);
-  const [enTitle, setEnTitle] = useState(hero?.translations?.en.title ?? `${homeContent.en.heroTitle} ${homeContent.en.heroAccent}`);
-  const [enDescription, setEnDescription] = useState(hero?.translations?.en.description ?? homeContent.en.heroBody);
-  const [enCta, setEnCta] = useState(hero?.translations?.en.ctaLabel ?? homeContent.en.shop);
-
-  const [bnEyebrow, setBnEyebrow] = useState(hero?.translations?.bn.eyebrow ?? homeContent.bn.heroEyebrow);
-  const [bnTitle, setBnTitle] = useState(hero?.translations?.bn.title ?? `${homeContent.bn.heroTitle} ${homeContent.bn.heroAccent}`);
-  const [bnDescription, setBnDescription] = useState(hero?.translations?.bn.description ?? homeContent.bn.heroBody);
-  const [bnCta, setBnCta] = useState(hero?.translations?.bn.ctaLabel ?? homeContent.bn.shop);
-
-  const [ctaHref, setCtaHref] = useState(hero?.ctaHref ?? "/shop");
-  const [showSecondary, setShowSecondary] = useState(!secondaryHidden);
-  const [enSecondary, setEnSecondary] = useState(secondaryItem?.en.title ?? homeContent.en.categories[1]);
-  const [bnSecondary, setBnSecondary] = useState(secondaryItem?.bn.title ?? homeContent.bn.categories[1]);
-  const [secondaryHref, setSecondaryHref] = useState(secondaryItem?.en.ctaLabel ?? "/#categories");
-
+  const [slides, setSlides] = useState<SlideDraft[]>(() => initialSlides(hero, media));
+  const [pickerSlideIndex, setPickerSlideIndex] = useState<number | null>(null);
+  const [uploadingIndex, setUploadingIndex] = useState<number | null>(null);
+  const [banglaOpen, setBanglaOpen] = useState<Record<string, boolean>>({});
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
 
-  const currentAsset = pickedMedia?.id === selectedMediaId
-    ? pickedMedia
-    : media.find((asset) => asset.id === selectedMediaId);
-  const previewImageUrl = currentAsset?.publicUrl ?? "/images/storefront/hero-ice-blue.webp";
+  function updateSlide(index: number, patch: Partial<SlideDraft>) {
+    setSlides((current) => current.map((slide, idx) => idx === index ? { ...slide, ...patch } : slide));
+    setMessage("");
+    setError("");
+  }
 
-  async function uploadHeroImage(file: File) {
-    setUploading(true);
+  function moveSlide(index: number, direction: -1 | 1) {
+    setSlides((current) => {
+      const target = index + direction;
+      if (target < 0 || target >= current.length) return current;
+      const next = [...current];
+      [next[index], next[target]] = [next[target]!, next[index]!];
+      return next;
+    });
+  }
+
+  function addSlide() {
+    if (slides.length >= 8) return;
+    const nextNumber = slides.length + 1;
+    const fallbackImg = DEFAULT_HERO_SLIDES.en[slides.length % DEFAULT_HERO_SLIDES.en.length]!.imageUrl;
+    setSlides((current) => [
+      ...current,
+      {
+        key: `slide-${Date.now()}-${nextNumber}`,
+        imageUrl: fallbackImg,
+        ctaHref: "/shop",
+        enEyebrow: "Featured",
+        enTitle: "New collection",
+        enCta: "Shop now",
+        bnEyebrow: "ফিচার্ড",
+        bnTitle: "নতুন কালেকশন",
+        bnCta: "এখনই কিনুন",
+      },
+    ]);
+  }
+
+  async function uploadSlideImage(index: number, file: File) {
+    setUploadingIndex(index);
     setError("");
     setMessage("");
     try {
-      const uploaded = await adminPlatformService.uploadMedia(file, "hero", enTitle.slice(0, 180) || "Hero banner");
-      setSelectedMediaId(uploaded.id);
-      setPickedMedia(uploaded);
+      const uploaded = await adminPlatformService.uploadMedia(file, "hero", slides[index]?.enTitle.slice(0, 180) || "Hero slide");
+      if (uploaded.publicUrl) updateSlide(index, { imageUrl: uploaded.publicUrl });
       await queryClient.invalidateQueries({ queryKey: ["admin-platform", "media"] });
       await queryClient.invalidateQueries({ queryKey: ["admin-media-picker"] });
-      setMessage("Hero image uploaded. Click Save & Publish Hero to apply.");
+      setMessage("Slide photo uploaded. Click Save carousel to publish.");
     } catch (reason) {
       setError(getErrorMessage(reason));
     } finally {
-      setUploading(false);
+      setUploadingIndex(null);
     }
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setSaving(true);
     setError("");
     setMessage("");
 
-    const trimmedEnTitle = enTitle.trim();
-    const trimmedBnTitle = bnTitle.trim();
-    const trimmedCtaHref = ctaHref.trim();
-    const trimmedEnCta = enCta.trim();
-    const trimmedBnCta = bnCta.trim();
-
-    if (!trimmedEnTitle || !trimmedBnTitle) {
-      setError("Both English and Bangla hero titles are required.");
-      setSaving(false);
-      return;
-    }
-
-    const hasPrimaryCta = Boolean(trimmedEnCta || trimmedBnCta);
-    if (hasPrimaryCta && !trimmedCtaHref) {
-      setError("Enter a Primary CTA URL (for example /shop) when CTA button text is set.");
-      setSaving(false);
+    if (slides.length === 0) {
+      setError("Add at least one hero slide.");
       return;
     }
 
     const items: AdminCmsItem[] = [];
-    if (showSecondary && (enSecondary.trim() || bnSecondary.trim())) {
-      const href = secondaryHref.trim() || "/#categories";
+    for (let i = 0; i < slides.length; i += 1) {
+      const slide = slides[i]!;
+      const enTitle = slide.enTitle.trim();
+      const bnTitle = slide.bnTitle.trim() || enTitle;
+      if (!enTitle) {
+        setError(`Slide ${i + 1} needs a headline.`);
+        return;
+      }
+      const ctaHref = slide.ctaHref.trim();
+      const enCta = slide.enCta.trim();
+      const bnCta = slide.bnCta.trim() || enCta;
+      if (ctaHref && !ctaHref.startsWith("/") && !/^https:\/\//i.test(ctaHref)) {
+        setError(`Slide ${i + 1} link must start with / or https://`);
+        return;
+      }
       items.push({
-        key: "secondary-cta",
-        en: { title: enSecondary.trim() || bnSecondary.trim(), ctaLabel: href },
-        bn: { title: bnSecondary.trim() || enSecondary.trim(), ctaLabel: href },
-      });
-    } else if (!showSecondary) {
-      items.push({
-        key: "hide-secondary-cta",
-        en: { title: "hidden" },
-        bn: { title: "hidden" },
+        key: `slide-${i + 1}`,
+        icon: "slide",
+        imageUrl: slide.imageUrl,
+        ...(ctaHref ? { ctaHref } : {}),
+        en: {
+          title: enTitle,
+          ...(slide.enEyebrow.trim() ? { eyebrow: slide.enEyebrow.trim() } : {}),
+          ...(enCta ? { ctaLabel: enCta } : {}),
+        },
+        bn: {
+          title: bnTitle,
+          ...(slide.bnEyebrow.trim() ? { eyebrow: slide.bnEyebrow.trim() } : {}),
+          ...(bnCta ? { ctaLabel: bnCta } : {}),
+        },
       });
     }
+
+    const first = items[0]!;
+    const hasFirstCta = Boolean(first.en.ctaLabel && first.ctaHref);
 
     const payload = {
       kind: "homepage-section" as const,
@@ -122,26 +197,24 @@ export function HeroSectionEditor({
       sectionType: "hero" as const,
       translations: {
         en: {
-          title: trimmedEnTitle,
-          ...(enEyebrow.trim() ? { eyebrow: enEyebrow.trim() } : {}),
-          ...(enDescription.trim() ? { description: enDescription.trim() } : {}),
-          ...(trimmedEnCta ? { ctaLabel: trimmedEnCta } : {}),
+          title: first.en.title,
+          ...(first.en.eyebrow ? { eyebrow: first.en.eyebrow } : {}),
+          ...(hasFirstCta && first.en.ctaLabel ? { ctaLabel: first.en.ctaLabel } : {}),
         },
         bn: {
-          title: trimmedBnTitle,
-          ...(bnEyebrow.trim() ? { eyebrow: bnEyebrow.trim() } : {}),
-          ...(bnDescription.trim() ? { description: bnDescription.trim() } : {}),
-          ...(trimmedBnCta ? { ctaLabel: trimmedBnCta } : {}),
+          title: first.bn.title,
+          ...(first.bn.eyebrow ? { eyebrow: first.bn.eyebrow } : {}),
+          ...(hasFirstCta && first.bn.ctaLabel ? { ctaLabel: first.bn.ctaLabel } : {}),
         },
       },
       items,
-      ...(selectedMediaId ? { media: selectedMediaId } : hero ? { media: null } : {}),
-      ...(hasPrimaryCta && trimmedCtaHref ? { ctaHref: trimmedCtaHref } : {}),
+      ...(hasFirstCta && first.ctaHref ? { ctaHref: first.ctaHref } : {}),
       enabled,
       sortOrder: hero?.sortOrder ?? 0,
       status: "published" as const,
     };
 
+    setSaving(true);
     try {
       if (hero) {
         await adminPlatformService.updateHomepage(hero.id, payload);
@@ -150,7 +223,7 @@ export function HeroSectionEditor({
       }
       await onSaved();
       await publishStorefrontCustomization(queryClient);
-      setMessage("Hero section published to the storefront.");
+      setMessage("Hero carousel published to the storefront.");
     } catch (reason) {
       setError(getErrorMessage(reason));
     } finally {
@@ -159,120 +232,127 @@ export function HeroSectionEditor({
   }
 
   return (
-    <Card className="mb-6 p-5 sm:p-7">
-      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-5">
-        <div className="flex items-start gap-3">
-          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent/30 text-primary">
-            <Sparkles className="size-5" aria-hidden="true" />
-          </span>
-          <div>
-            <h2 className="text-lg font-black">Hero section</h2>
-            <p className="mt-1 text-sm text-muted">Customize the storefront hero image, eyebrow, title, subtitle, and CTA buttons in English and Bangla.</p>
-          </div>
-        </div>
-        <Checkbox label="Show hero section" checked={enabled} onCheckedChange={(value) => setEnabled(value === true)} />
-      </div>
-
-      <form className="mt-6 grid gap-6" onSubmit={submit}>
-        {message ? <div role="status"><Notice>{message}</Notice></div> : null}
-        {error ? <div role="alert"><Notice tone="error">{error}</Notice></div> : null}
-
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-start">
-          <div className="grid gap-3">
-            <span className="text-sm font-semibold text-foreground">Hero image</span>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <Button type="button" onClick={() => setMediaPickerOpen(true)} disabled={uploading || saving}>
-                <Images className="size-4" />Select image from media
-              </Button>
-              <label className={`button-shape inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 border border-line bg-surface px-4 text-sm font-semibold text-foreground transition hover:border-primary/50 hover:bg-accent/15 ${uploading ? "pointer-events-none opacity-60" : ""}`}>
-                <ImageUp className="size-4" aria-hidden="true" />
-                {uploading ? "Uploading…" : "Upload new image"}
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp,image/avif"
-                  disabled={uploading || saving}
-                  className="sr-only"
-                  onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    event.target.value = "";
-                    if (file) void uploadHeroImage(file);
-                  }}
-                />
-              </label>
-              {selectedMediaId ? (
-                <Button type="button" size="sm" variant="ghost" onClick={() => { setSelectedMediaId(""); setPickedMedia(undefined); }}>
-                  <RotateCcw className="size-3.5" />Use default image
-                </Button>
-              ) : null}
-            </div>
-            <p className="text-xs text-muted">Recommended wide landscape image (16:9, e.g. 1600×900 WebP/PNG/JPG).</p>
-          </div>
-          <div className="overflow-hidden rounded-card border border-line bg-background">
-            <div className="aspect-[16/9] w-full overflow-hidden">
-              <img src={previewImageUrl} alt="Hero preview" className="size-full object-cover" />
-            </div>
-          </div>
-        </div>
-
-        <div className="grid gap-5 rounded-card border border-line p-4 lg:grid-cols-2">
-          <fieldset className="grid content-start gap-3">
-            <legend className="mb-1 text-sm font-black uppercase tracking-[.12em] text-primary">English</legend>
-            <Input label="Eyebrow / kicker" value={enEyebrow} onChange={(event) => setEnEyebrow(event.target.value)} maxLength={120} placeholder="Everyday essentials" />
-            <Input label="Hero title" value={enTitle} onChange={(event) => setEnTitle(event.target.value)} maxLength={240} required />
-            <Textarea label="Subtitle / description" value={enDescription} onChange={(event) => setEnDescription(event.target.value)} rows={3} maxLength={3000} />
-            <Input label="Primary CTA button text" value={enCta} onChange={(event) => setEnCta(event.target.value)} maxLength={80} placeholder="Shop now" />
-          </fieldset>
-          <fieldset className="grid content-start gap-3">
-            <legend className="mb-1 text-sm font-black uppercase tracking-[.12em] text-primary">বাংলা</legend>
-            <Input label="ছোট শিরোনাম (Eyebrow)" value={bnEyebrow} onChange={(event) => setBnEyebrow(event.target.value)} maxLength={120} />
-            <Input label="মূল শিরোনাম (Hero title)" value={bnTitle} onChange={(event) => setBnTitle(event.target.value)} maxLength={240} required />
-            <Textarea label="সাবটাইটেল / বিবরণ" value={bnDescription} onChange={(event) => setBnDescription(event.target.value)} rows={3} maxLength={3000} />
-            <Input label="প্রাইমারি বাটনের লেখা (CTA)" value={bnCta} onChange={(event) => setBnCta(event.target.value)} maxLength={80} />
-          </fieldset>
-        </div>
-
-        <div className="grid gap-4 rounded-card border border-line bg-background/50 p-4">
-          <Input
-            label="Primary CTA link (URL)"
-            value={ctaHref}
-            onChange={(event) => setCtaHref(event.target.value)}
-            placeholder="/shop or https://example.com"
-            hint="Use an internal path like /shop or /shop?minDiscountPercent=20, or an HTTPS URL."
-          />
-          <div className="border-t border-line pt-3">
-            <Checkbox label="Show secondary link beside CTA button" checked={showSecondary} onCheckedChange={(value) => setShowSecondary(value === true)} />
-            {showSecondary ? (
-              <div className="mt-3 grid gap-3 sm:grid-cols-3">
-                <Input label="Secondary link (English)" value={enSecondary} onChange={(event) => setEnSecondary(event.target.value)} placeholder="Explore categories" />
-                <Input label="Secondary link (বাংলা)" value={bnSecondary} onChange={(event) => setBnSecondary(event.target.value)} placeholder="ক্যাটাগরি দেখুন" />
-                <Input label="Secondary link URL" value={secondaryHref} onChange={(event) => setSecondaryHref(event.target.value)} placeholder="/#categories" />
-              </div>
-            ) : null}
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-end gap-3">
-          <Button type="submit" size="lg" disabled={saving || uploading}>
+    <form className="grid gap-5" onSubmit={submit}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Checkbox label="Show hero carousel" checked={enabled} onCheckedChange={(value) => setEnabled(value === true)} />
+        <div className="flex items-center gap-2">
+          <Button type="button" size="sm" variant="outline" disabled={slides.length >= 8} onClick={addSlide}>
+            <Plus className="size-4" />Add slide ({slides.length}/8)
+          </Button>
+          <Button type="submit" size="sm" disabled={saving || uploadingIndex !== null}>
             <Save className="size-4" />
-            {saving ? "Publishing hero…" : "Save & publish hero"}
+            {saving ? "Saving…" : "Save carousel"}
           </Button>
         </div>
-      </form>
+      </div>
+
+      {message ? <div role="status"><Notice>{message}</Notice></div> : null}
+      {error ? <div role="alert"><Notice tone="error">{error}</Notice></div> : null}
+
+      <div className="grid gap-4">
+        {slides.map((slide, index) => {
+          const isUploading = uploadingIndex === index;
+          const showBn = Boolean(banglaOpen[slide.key]);
+          return (
+            <div key={slide.key} className="rounded-2xl border border-line bg-background/60 p-4">
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <span className="text-xs font-bold uppercase tracking-[.1em] text-primary">Slide {index + 1}</span>
+                <div className="flex items-center gap-1">
+                  <Button type="button" size="sm" variant="ghost" className="size-8 px-0" disabled={index === 0} onClick={() => moveSlide(index, -1)} aria-label={`Move slide ${index + 1} up`}>
+                    <ChevronUp className="size-4" />
+                  </Button>
+                  <Button type="button" size="sm" variant="ghost" className="size-8 px-0" disabled={index === slides.length - 1} onClick={() => moveSlide(index, 1)} aria-label={`Move slide ${index + 1} down`}>
+                    <ChevronDown className="size-4" />
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="size-8 px-0 text-muted hover:text-error"
+                    disabled={slides.length <= 1}
+                    onClick={() => setSlides((current) => current.filter((_, idx) => idx !== index))}
+                    aria-label={`Remove slide ${index + 1}`}
+                  >
+                    <Trash2 className="size-4" />
+                  </Button>
+                </div>
+              </div>
+
+              <div className="grid gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
+                {/* Visual Thumbnail + Image Actions */}
+                <div className="grid content-start gap-2">
+                  <div className="relative aspect-[16/9] overflow-hidden rounded-xl border border-line bg-surface">
+                    <img src={slide.imageUrl} alt="" className="size-full object-cover" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
+                    <span className="absolute inset-x-2.5 bottom-2 truncate text-xs font-bold text-white">{slide.enTitle || "Slide headline"}</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <Button type="button" size="sm" variant="outline" className="h-8 px-2 text-xs" disabled={isUploading || saving} onClick={() => setPickerSlideIndex(index)}>
+                      <Images className="size-3.5" />Library
+                    </Button>
+                    <label className={cn("inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-button border border-line bg-surface px-2 text-xs font-semibold text-foreground transition hover:bg-background", isUploading && "pointer-events-none opacity-60")}>
+                      <ImageUp className="size-3.5 text-primary" />
+                      {isUploading ? "…" : "Upload"}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/avif"
+                        disabled={isUploading || saving}
+                        className="sr-only"
+                        onChange={(event) => {
+                          const file = event.target.files?.[0];
+                          event.target.value = "";
+                          if (file) void uploadSlideImage(index, file);
+                        }}
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                {/* Concise Slide Fields */}
+                <div className="grid content-start gap-3">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Input label="Headline" value={slide.enTitle} onChange={(event) => updateSlide(index, { enTitle: event.target.value })} placeholder="Smart gear for everyday." required />
+                    <Input label="Badge (optional)" value={slide.enEyebrow} onChange={(event) => updateSlide(index, { enEyebrow: event.target.value })} placeholder="New Season" />
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Input label="Button text" value={slide.enCta} onChange={(event) => updateSlide(index, { enCta: event.target.value })} placeholder="Shop now" />
+                    <Input label="Button link" value={slide.ctaHref} onChange={(event) => updateSlide(index, { ctaHref: event.target.value })} placeholder="/shop" />
+                  </div>
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => setBanglaOpen((current) => ({ ...current, [slide.key]: !current[slide.key] }))}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-muted hover:text-foreground"
+                    >
+                      <ChevronDown className={cn("size-3.5 transition-transform", showBn && "rotate-180")} />
+                      Bangla text (optional)
+                    </button>
+                    {showBn ? (
+                      <div className="mt-2 grid gap-2.5 sm:grid-cols-3">
+                        <Input label="শিরোনাম" value={slide.bnTitle} onChange={(event) => updateSlide(index, { bnTitle: event.target.value })} />
+                        <Input label="ব্যাজ" value={slide.bnEyebrow} onChange={(event) => updateSlide(index, { bnEyebrow: event.target.value })} />
+                        <Input label="বাটন" value={slide.bnCta} onChange={(event) => updateSlide(index, { bnCta: event.target.value })} />
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
 
       <MediaPickerModal
-        open={mediaPickerOpen}
-        onOpenChange={setMediaPickerOpen}
-        selectedIds={selectedMediaId ? [selectedMediaId] : []}
+        open={pickerSlideIndex !== null}
+        onOpenChange={(open) => { if (!open) setPickerSlideIndex(null); }}
+        selectedIds={[]}
         onSelect={([asset]) => {
-          if (!asset) return;
-          setSelectedMediaId(asset.id);
-          setPickedMedia(asset);
-          setMessage("");
-          setError("");
+          if (pickerSlideIndex === null || !asset?.publicUrl) return;
+          updateSlide(pickerSlideIndex, { imageUrl: asset.publicUrl });
         }}
-        title="Select hero image"
-        description="Choose a banner image from your media library for the homepage hero section."
+        title="Select slide image"
+        description="Choose a wide landscape photo from your media library."
       />
-    </Card>
+    </form>
   );
 }

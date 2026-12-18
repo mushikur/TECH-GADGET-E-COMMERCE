@@ -23,6 +23,8 @@ export interface WebsiteCopy {
 export interface WebsiteSectionItem {
   key: string;
   icon?: string;
+  imageUrl?: string;
+  ctaHref?: string;
   en: WebsiteCopy;
   bn: WebsiteCopy;
 }
@@ -54,11 +56,15 @@ export interface WebsiteThemeSettings {
   dark?: Record<string, string>;
 }
 
+export type StoreLogoDisplay = "text" | "image-and-text" | "image-only";
+
 export interface WebsiteCustomization {
   brand: {
     name: string;
     defaultLocale: WebsiteLocale;
+    showLanguageToggle?: boolean;
     logo: WebsiteMedia | null;
+    logoDisplay?: StoreLogoDisplay;
     favicon: WebsiteMedia | null;
   };
   theme: WebsiteThemeSettings | null;

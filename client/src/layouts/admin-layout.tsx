@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { rolePermissions, type AdminPermission, type AdminRole } from "@tech-commerce/shared";
 import {
   BarChart3, Bell, Boxes, ChevronRight, Cog, CreditCard, FolderTree, Home, Image, LayoutDashboard, MapPin, RotateCcw,
-  Menu, MessageSquareText, PackageSearch, Palette, Search, ShoppingBag, Tags, TicketPercent, Truck, UsersRound, X,
+  Menu, MessageSquareText, PackageSearch, Search, ShoppingBag, Tags, TicketPercent, Truck, UsersRound, X,
 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
@@ -36,7 +36,6 @@ const navigationGroups: ReadonlyArray<{ label: string; links: AdminDestination[]
   { label: "Storefront", links: [
     { to: "/admin/homepage", label: "Homepage", icon: Home, permission: "products:read" },
     { to: "/admin/media", label: "Images & media", icon: Image, permission: "products:read" },
-    { to: "/admin/theme", label: "Colors & theme", icon: Palette, permission: "settings:manage" },
   ] },
   { label: "Setup", links: [
     { to: "/admin/settings/delivery", label: "Delivery charges", icon: MapPin, permission: "settings:manage" },
@@ -69,8 +68,18 @@ function AdminNav({ close }: { close?: () => void }) {
 function SidebarContent({ close }: { close?: () => void }) {
   const { brand } = useWebsiteCustomization();
   const initials = brand.name.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join("").toUpperCase();
+  const hasLogo = Boolean(brand.logo) && brand.logoDisplay !== "text";
+  const imageOnly = brand.logoDisplay === "image-only" && hasLogo;
+  const brandLabel = <span className="min-w-0"><span className="block truncate text-sm font-black tracking-tight">{brand.name}</span><span className="admin-sidebar-kicker block truncate text-[.65rem] font-bold uppercase tracking-[.18em]">Admin dashboard</span></span>;
   return <div className="admin-sidebar flex h-full min-h-0 flex-col px-3 py-4">
-    <Link to="/admin" aria-label={`${brand.name} admin home`} className="admin-sidebar-brand mb-5 flex items-center gap-3 rounded-xl px-2 py-1" onClick={close}>{brand.logo ? <StoreBrandMark logo={brand.logo} /> : <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary font-black text-primary-foreground shadow-soft">{initials}</span>}<span className="min-w-0"><span className="block truncate text-sm font-black tracking-tight">{brand.name}</span><span className="admin-sidebar-kicker block truncate text-[.65rem] font-bold uppercase tracking-[.18em]">Admin dashboard</span></span></Link>
+    <Link to="/admin" aria-label={`${brand.name} admin home`} className="admin-sidebar-brand mb-5 flex items-center gap-3 rounded-xl px-2 py-1" onClick={close}>
+      {hasLogo ? (
+        <StoreBrandMark logo={brand.logo} imageOnly={imageOnly} fallback={imageOnly ? brandLabel : null} />
+      ) : (
+        <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary font-black text-primary-foreground shadow-soft">{initials}</span>
+      )}
+      {imageOnly ? null : brandLabel}
+    </Link>
     <div className="admin-sidebar-scroll min-h-0 flex-1 overflow-y-auto pr-1"><AdminNav {...(close ? { close } : {})} /></div>
     <Link to="/" className="admin-sidebar-storefront mt-4 flex min-h-11 items-center gap-3 rounded-xl border px-3.5 text-sm font-semibold"><Boxes className="size-[1.1rem]" />View storefront</Link>
   </div>;
@@ -106,7 +115,7 @@ function AdminHeader({ openMenu }: { openMenu: () => void }) {
     <Dropdown label="Admin notifications" trigger={<IconButton label={unread ? `${unread} unread notifications` : "Notifications"} tone="ghost" className="relative"><Bell className="size-5" />{unread ? <span className="absolute right-1 top-1 size-2 rounded-full bg-primary ring-2 ring-surface" /> : null}</IconButton>} items={(notifications.data?.length ? notifications.data : [{ id: "empty", body: "No new notifications", status: "read", createdAt: "" }]).slice(0, 8).map((item) => ({ label: item.subject ?? item.body.slice(0, 48), disabled: item.id === "empty", onSelect: () => { if (item.id !== "empty") void adminPlatformService.readNotification(item.id).then(() => notifications.refetch()); } }))} />
     <Dropdown label="Admin profile" trigger={<button aria-label={`${brand.name} admin menu`} title={brand.name} className="flex min-w-0 items-center gap-2 rounded-xl p-1.5 text-left hover:bg-accent/25">
       <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-xl bg-secondary text-sm font-black text-secondary-foreground">{brand.name.charAt(0).toUpperCase()}</span>
-      <span className="min-w-0"><span className="block max-w-20 truncate text-xs font-bold sm:max-w-40 sm:text-sm lg:max-w-56">{brand.name}</span><span className="hidden text-[.65rem] uppercase tracking-wide text-muted sm:block">{user?.role.replaceAll("-", " ")}</span></span>
+      <span className="hidden min-w-0 min-[380px]:block"><span className="block max-w-20 truncate text-xs font-bold sm:max-w-40 sm:text-sm lg:max-w-56">{brand.name}</span><span className="hidden text-[.65rem] uppercase tracking-wide text-muted sm:block">{user?.role.replaceAll("-", " ")}</span></span>
     </button>} items={[{ label: "Admin settings", onSelect: () => navigate("/admin/settings") }, { label: "View storefront", onSelect: () => navigate("/") }, { label: "Sign out", onSelect: () => void logout().then(() => navigate("/admin/login")) }]} />
   </header>;
 }
@@ -124,7 +133,7 @@ export function AdminLayout() {
   const drawerOpen = drawerPath === location.pathname;
   return <div className="min-h-dvh bg-background text-foreground">
     <aside className="fixed inset-y-0 left-0 z-50 hidden w-64 lg:block"><SidebarContent /></aside>
-    <Drawer open={drawerOpen} onOpenChange={(open) => setDrawerPath(open ? location.pathname : null)} title="Admin navigation" description="Commerce operations and settings"><SidebarContent close={() => setDrawerPath(null)} /></Drawer>
-    <div className="min-w-0 lg:pl-64"><AdminHeader openMenu={() => setDrawerPath(location.pathname)} /><main className="min-w-0 px-4 py-5 sm:px-6 sm:py-7 lg:px-8"><AdminBreadcrumb /><div className="admin-content mt-4 min-w-0"><Outlet /></div></main></div>
+    <Drawer side="left" open={drawerOpen} onOpenChange={(open) => setDrawerPath(open ? location.pathname : null)} title="Admin navigation" description="Commerce operations and settings"><SidebarContent close={() => setDrawerPath(null)} /></Drawer>
+    <div className="min-w-0 lg:pl-64"><AdminHeader openMenu={() => setDrawerPath(location.pathname)} /><main className="min-w-0 px-2.5 py-4 min-[380px]:px-4 min-[380px]:py-5 sm:px-6 sm:py-7 lg:px-8"><AdminBreadcrumb /><div className="admin-content mt-4 min-w-0"><Outlet /></div></main></div>
   </div>;
 }

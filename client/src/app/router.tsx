@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ReactNode } from "react";
-import { createBrowserRouter } from "react-router";
+import { createBrowserRouter, Navigate } from "react-router";
 
 import { LoadingState } from "@/components/states/loading-state";
 import { RouteErrorState } from "@/components/states/route-error-state";
@@ -144,7 +144,7 @@ export const router = createBrowserRouter([
       { path: "reviews", element: suspense(<AdminPlatformPage kind="reviews" />) },
       { path: "media", element: suspense(<AdminPlatformPage kind="media" />) },
       { path: "homepage", element: suspense(<AdminPlatformPage kind="homepage" />) },
-      { path: "theme", element: suspense(<AdminPlatformPage kind="theme" />) },
+      { path: "theme", element: <Navigate to="/admin/settings?tab=theme" replace /> },
       { path: "analytics", element: suspense(<AdminPlatformPage kind="analytics" />) },
       { path: "settings", element: suspense(<AdminPlatformPage kind="settings" />) },
       { path: "settings/checkout", element: suspense(<AdminCheckoutSettingsPage />) },

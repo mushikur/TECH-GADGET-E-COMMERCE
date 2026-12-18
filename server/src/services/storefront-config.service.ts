@@ -21,7 +21,7 @@ const safeHref = (value: unknown) => typeof value === "string" && (value.startsW
 const publicImage = (value: unknown) => {
   if (!value || typeof value !== "object") return null;
   const media = value as PublicMedia;
-  if (media.kind !== "image" || media.status !== "ready" || typeof media.publicUrl !== "string" || !/^https?:\/\//i.test(media.publicUrl)) return null;
+  if (media.kind !== "image" || media.status !== "ready" || typeof media.publicUrl !== "string" || !/^(\/images\/|https?:\/\/)/i.test(media.publicUrl)) return null;
   let url = media.publicUrl;
   if (media.storageProvider === "local") {
     if (!localMediaEnabled || typeof media.storageKey !== "string" || !isLocalImageKey(media.storageKey)) return null;
@@ -58,11 +58,20 @@ export async function getStorefrontConfig() {
     repository.publishedHomepageSections(),
   ]);
 
+  const logo = publicImage(settings?.logo);
+  const logoDisplay = !logo
+    ? "text"
+    : settings?.logoDisplay === "image-only"
+      ? "image-only"
+      : "image-and-text";
+
   return {
     brand: {
       name: settings?.siteName ?? DEFAULT_STORE_NAME,
       defaultLocale: settings?.defaultLocale ?? "bn",
-      logo: publicImage(settings?.logo),
+      showLanguageToggle: settings?.showLanguageToggle !== false,
+      logo,
+      logoDisplay,
       favicon: publicImage(settings?.favicon),
     },
     theme: settings?.theme ?? null,

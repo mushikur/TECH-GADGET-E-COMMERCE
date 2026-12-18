@@ -148,7 +148,10 @@ export function toProductPayload(raw: AdminProductFormValues) {
     bestseller: value.bestseller,
     newArrival: value.newArrival,
     tags: value.tagsText.split(",").map((tag) => tag.trim()).filter(Boolean),
-    seo: { title: optional(value.seoTitle), description: optional(value.seoDescription) },
+    seo: {
+      title: optional(value.seoTitle) ?? optional(value.name.trim().slice(0, 70)),
+      description: optional(value.seoDescription) ?? optional((value.shortDescription || value.fullDescription).replace(/\s+/g, " ").trim().slice(0, 160)),
+    },
     variants: value.variants.map((variant) => ({
       ...(variant.id ? { id: variant.id } : {}),
       ...(variant.sku ? { sku: variant.sku } : {}),

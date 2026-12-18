@@ -4,7 +4,26 @@ import { apiClient } from "./api-client";
 
 export interface AdminPage<T> { items: T[]; pagination: PaginationMeta; }
 export interface DashboardSummary { products: number; activeProducts: number; orders: number; pendingOrders: number; customers: number; pendingReviews: number; revenue30d: number; recentOrders: AdminOrder[]; }
-export interface AdminOrder { id: string; orderNumber: string; status: string; paymentStatus: string; shipmentStatus: string; grandTotal: number; placedAt: string; itemCount: number; shippingAddressSnapshot?: { recipientName?: string; phone?: string }; }
+export interface AdminOrder {
+  id: string;
+  orderNumber: string;
+  status: string;
+  paymentStatus: string;
+  shipmentStatus: string;
+  grandTotal: number;
+  placedAt: string;
+  itemCount: number;
+  shippingAddressSnapshot?: {
+    recipientName?: string;
+    phone?: string;
+    line1?: string;
+    line2?: string;
+    area?: string;
+    district?: string;
+    division?: string;
+    postalCode?: string;
+  };
+}
 export interface AdminOrderDetail {
   id: string; invoiceNumber: string; orderNumber: string; status: string; placedAt: string; updatedAt: string; currency: "BDT";
   brand: { name: string; logo?: { url: string; alt: string; width?: number; height?: number } };
@@ -25,7 +44,7 @@ export interface AdminPayment { id: string; amount: number; method: string; prov
 export interface AdminCoupon { id: string; code: string; description?: string; discountType: "percent" | "fixed"; value: number; minimumSubtotal: number; usageLimit?: number; usageCount: number; active: boolean; }
 export interface AdminReview { id: string; rating: number; title?: string; body: string; status: "pending" | "approved" | "rejected"; verifiedPurchase: boolean; product?: { name: string; sku: string }; customer?: { displayName: string; email?: string }; }
 export interface AdminLocalizedCopy { eyebrow?: string; title: string; description?: string; ctaLabel?: string; }
-export interface AdminCmsItem { key: string; icon?: string; en: AdminLocalizedCopy; bn: AdminLocalizedCopy; }
+export interface AdminCmsItem { key: string; icon?: string; imageUrl?: string; ctaHref?: string; en: AdminLocalizedCopy; bn: AdminLocalizedCopy; }
 export interface AdminCmsBlock {
   id: string; kind: "banner" | "homepage-section"; placement: string; title?: string; subtitle?: string; body?: string;
   sectionKey?: string; sectionType?: "hero" | "banner" | "product-section" | "category-section" | "brand-section" | "promotion" | "cta" | "testimonials" | "trust" | "newsletter";
@@ -38,7 +57,7 @@ export interface AdminMediaVariant { key: string; format: "webp" | "avif"; width
 export interface AdminMedia { id: string; kind: "image" | "video" | "document"; purpose?: MediaPurpose; originalName?: string; storageProvider: string; storageKey: string; publicUrl?: string; mimeType: string; sizeBytes: number; width?: number; height?: number; checksumSha256?: string; variants?: AdminMediaVariant[]; version?: number; alt?: string; status: "uploading" | "processing" | "ready" | "failed" | "archived"; failureReason?: string; createdAt?: string; }
 export interface AdminPalette { primary?: string; primaryForeground?: string; secondary?: string; secondaryForeground?: string; accent?: string; background?: string; surface?: string; surfaceRaised?: string; text?: string; mutedText?: string; border?: string; success?: string; warning?: string; error?: string; }
 export interface AdminTheme { mode?: "light" | "dark" | "system"; buttonStyle?: "soft" | "rounded" | "pill"; radiusPx?: number; fontKey?: "inter" | "system" | "bangla-friendly"; light?: AdminPalette; dark?: AdminPalette; }
-export interface AdminSettings { id: string; siteName: string; logo?: string | null; favicon?: string | null; supportEmail?: string | null; contactPhone?: string | null; whatsappPhone?: string | null; footer?: StoreFooterSettings; defaultLocale: "en" | "bn"; currency: "BDT"; theme?: AdminTheme; }
+export interface AdminSettings { id: string; siteName: string; logo?: string | null; logoDisplay?: "text" | "image-and-text" | "image-only"; favicon?: string | null; supportEmail?: string | null; contactPhone?: string | null; whatsappPhone?: string | null; footer?: StoreFooterSettings; defaultLocale: "en" | "bn"; showLanguageToggle?: boolean; currency: "BDT"; theme?: AdminTheme; }
 export interface AdminNotification { id: string; subject?: string; body: string; status: string; createdAt: string; }
 export interface AdminSearchResults { products: Array<{ _id: string; name: string; sku: string }>; orders: Array<{ _id: string; orderNumber: string }>; customers: Array<{ _id: string; displayName: string; email?: string }>; categories: Array<{ _id: string; name: string }>; brands: Array<{ _id: string; name: string }>; }
 export interface AnalyticsMetrics { totalSales: number; paidRevenue: number; orders: number; productsSold: number; averageOrderValue: number; deliveryRevenue: number; discounts: number; cancelledOrders: number; refundedAmount: number; grossSales: number; productCost: number; grossProfit: number; profitMargin: number; }
@@ -92,7 +111,7 @@ export const adminPlatformService = {
   async updateMedia(id: string, input: Partial<AdminMedia>) { return unwrap(await apiClient.patch<ApiSuccess<AdminMedia>>(`/admin/platform/media/${id}`, input)); },
   async deleteMedia(id: string) { return unwrap(await apiClient.delete<ApiSuccess<{ id: string }>>(`/admin/platform/media/${id}`)); },
   async settings() { return unwrap(await apiClient.get<ApiSuccess<AdminSettings>>("/admin/platform/settings")); },
-  async updateSettings(input: Partial<Pick<AdminSettings, "siteName" | "logo" | "favicon" | "supportEmail" | "defaultLocale" | "contactPhone" | "whatsappPhone" | "footer">>) { return unwrap(await apiClient.patch<ApiSuccess<AdminSettings>>("/admin/platform/settings", input)); },
+  async updateSettings(input: Partial<Pick<AdminSettings, "siteName" | "logo" | "logoDisplay" | "favicon" | "supportEmail" | "defaultLocale" | "showLanguageToggle" | "contactPhone" | "whatsappPhone" | "footer">>) { return unwrap(await apiClient.patch<ApiSuccess<AdminSettings>>("/admin/platform/settings", input)); },
   async updateTheme(input: AdminTheme) { return unwrap(await apiClient.patch<ApiSuccess<AdminSettings>>("/admin/platform/theme", input)); },
   async analytics(days: 3 | 7 | 30 = 7) { return unwrap(await apiClient.get<ApiSuccess<AdminAnalytics>>("/admin/platform/analytics", { params: { days } })); },
 };

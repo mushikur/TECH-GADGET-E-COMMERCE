@@ -1,7 +1,7 @@
 import { CmsBlock, SiteSettings } from "../models/index.js";
 
 export const storefrontSettings = () => SiteSettings.findOne({ key: "main" })
-  .select("siteName logo favicon defaultLocale theme contactPhone whatsappPhone footer")
+  .select("siteName logo logoDisplay favicon defaultLocale showLanguageToggle theme contactPhone whatsappPhone footer")
   .populate("logo favicon", "kind publicUrl alt width height status storageProvider storageKey")
   .lean();
 

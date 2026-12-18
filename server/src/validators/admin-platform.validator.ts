@@ -59,14 +59,17 @@ const localizedCopy = z.object({
   description: z.string().trim().max(3000).optional(),
   ctaLabel: z.string().trim().max(80).optional(),
 }).strict();
+const safeImageUrl = z.string().trim().max(2000).refine((value) => value.startsWith("/") || /^https?:\/\//i.test(value), "Image URL must be an internal path or HTTP(S) URL.");
+const safeHref = z.string().trim().max(1000).refine((value) => value.startsWith("/") || /^https:\/\//i.test(value), "URL must be an internal path or HTTPS URL.");
 const localizedItem = z.object({
   key: z.string().trim().min(1).max(80),
   icon: z.string().trim().max(40).optional(),
+  imageUrl: safeImageUrl.optional(),
+  ctaHref: safeHref.optional(),
   en: localizedCopy,
   bn: localizedCopy,
 }).strict();
-const safeHref = z.string().trim().max(1000).refine((value) => value.startsWith("/") || /^https:\/\//i.test(value), "URL must be an internal path or HTTPS URL.");
-const cmsFields = z.object({
+const cmsBaseFields = z.object({
   kind: z.enum(["banner", "homepage-section"]),
   sectionKey: z.string().trim().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(80).optional(),
   sectionType: z.enum(["hero", "banner", "product-section", "category-section", "brand-section", "promotion", "cta", "testimonials", "trust", "newsletter"]).optional(),
@@ -78,13 +81,19 @@ const cmsFields = z.object({
   ctaLabel: z.string().trim().max(80).optional(),
   ctaHref: safeHref.optional(),
   translations: z.object({ en: localizedCopy, bn: localizedCopy }).strict().optional(),
-  items: z.array(localizedItem).max(12).default([]),
+  items: z.array(localizedItem).max(12),
   selection: z.object({
     source: z.enum(["featured", "new-arrival", "bestseller", "trending", "flash", "accessories", "category", "brand", "manual"]),
     category: objectId.optional(),
     brand: objectId.optional(),
     products: z.array(objectId).max(24).default([]),
   }).strict().optional(),
+  enabled: z.boolean(),
+  sortOrder: z.number().int().min(0),
+  status: z.enum(["draft", "published", "archived"]),
+}).strict();
+const cmsFields = cmsBaseFields.extend({
+  items: z.array(localizedItem).max(12).default([]),
   enabled: z.boolean().default(true),
   sortOrder: z.number().int().min(0).default(0),
   status: z.enum(["draft", "published", "archived"]).default("draft"),
@@ -95,7 +104,7 @@ const validateCms = (value: z.infer<typeof cmsFields>, context: z.RefinementCtx)
   if (value.sectionKey && (!value.sectionType || !value.translations)) context.addIssue({ code: "custom", path: ["translations"], message: "Managed sections require a type plus English and Bangla content." });
 };
 export const cmsInputSchema = cmsFields.superRefine(validateCms);
-export const cmsUpdateSchema = cmsFields.partial().refine((value) => Object.keys(value).length > 0, "At least one field is required.");
+export const cmsUpdateSchema = cmsBaseFields.partial().strict().refine((value) => Object.keys(value).length > 0, "At least one field is required.");
 
 export const mediaInputSchema = z.object({
   kind: z.enum(["image", "video", "document"]),
@@ -158,12 +167,14 @@ const footerSettings = z.strictObject({
 export const settingsUpdateSchema = z.object({
   siteName: z.string().trim().min(1).max(120).optional(),
   logo: objectId.nullable().optional(),
+  logoDisplay: z.enum(["text", "image-and-text", "image-only"]).optional(),
   favicon: objectId.nullable().optional(),
   supportEmail: z.string().trim().email().max(254).nullable().optional(),
   contactPhone: publicPhone.nullable().optional(),
   whatsappPhone: publicPhone.nullable().optional(),
   footer: footerSettings.optional(),
   defaultLocale: z.enum(["en", "bn"]).optional(),
+  showLanguageToggle: z.boolean().optional(),
 }).strict().refine((value) => Object.keys(value).length > 0, "At least one field is required.");
 
 export type AdminListQuery = z.infer<typeof adminListQuerySchema>;

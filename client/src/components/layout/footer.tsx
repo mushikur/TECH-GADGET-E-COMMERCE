@@ -68,9 +68,16 @@ export function Footer() {
         })}
       </ul>
     </div> : null}
-    <div className="page-container grid grid-cols-2 items-start gap-x-5 gap-y-7 py-8 sm:gap-x-8 sm:py-11 lg:grid-cols-[1fr_1.35fr_.8fr_1fr]">
-      <div className="col-span-2 min-w-0 sm:col-span-1">
-        <Link to="/" className="inline-flex max-w-full flex-wrap items-center gap-2.5 rounded-lg text-lg font-bold"><StoreBrandMark logo={brand.logo} footer /><span className="wrap-anywhere">{brand.name}</span></Link>
+    <div className="page-container grid grid-cols-1 items-start gap-x-5 gap-y-6 py-7 min-[360px]:grid-cols-2 sm:gap-x-8 sm:py-11 lg:grid-cols-[1fr_1.35fr_.8fr_1fr]">
+      <div className="min-[360px]:col-span-2 min-w-0 sm:col-span-1">
+        {(() => {
+          const imageOnlyLogo = brand.logoDisplay === "image-only" && Boolean(brand.logo);
+          const brandName = <span className="wrap-anywhere">{brand.name}</span>;
+          return <Link to="/" aria-label={`${brand.name} home`} className="inline-flex max-w-full flex-wrap items-center gap-2.5 rounded-lg text-lg font-bold">
+            <StoreBrandMark logo={brand.logo} footer imageOnly={imageOnlyLogo} fallback={imageOnlyLogo ? brandName : null} />
+            {imageOnlyLogo ? null : brandName}
+          </Link>;
+        })()}
         <p className="mt-3 max-w-xs text-sm leading-6 text-muted">{copy.tagline}</p>
       </div>
       {hasContactInfo ? <section id="contact-us" aria-labelledby="footer-contact-heading" className="col-span-2 min-w-0 scroll-mt-32 sm:col-span-1">

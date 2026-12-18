@@ -8,6 +8,7 @@
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
     "db:indexes": "node dist/scripts/create-indexes.js",
+    "db:seed-defaults": "node dist/scripts/seed-defaults.js",
     "db:seed-demo": "node dist/scripts/seed-demo-products.js",
     "db:seed-admin": "node dist/scripts/seed-admin.js",
     "db:promote-brand-media": "node dist/scripts/promote-brand-media.js",

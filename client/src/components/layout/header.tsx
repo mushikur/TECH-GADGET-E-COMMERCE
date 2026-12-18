@@ -136,12 +136,14 @@ export function Header() {
   const { cart, setOpen: setCartOpen } = useCart();
   const accountPath = user?.role === "customer" ? "/account" : user ? "/admin" : "/login";
   const accountLabel = user?.role === "customer" ? user.displayName : user ? `${brand.name} Admin` : messages.nav.account;
+  const imageOnlyLogo = brand.logoDisplay === "image-only" && Boolean(brand.logo);
+  const brandText = <span className="min-w-0 leading-none"><span className="block max-w-32 truncate text-base font-bold tracking-tight min-[360px]:max-w-40 min-[360px]:text-lg sm:max-w-56 sm:text-2xl">{brand.name}</span><span className="mt-1.5 hidden truncate text-[9px] font-medium uppercase tracking-[.16em] text-muted sm:block">everyday essentials</span></span>;
 
   return <><motion.header initial={reducedMotion ? false : { opacity: 0, y: -12 }} animate={{ opacity: 1, y: 0 }} className="sticky top-0 z-40 border-b border-line bg-surface/88 backdrop-blur-xl">
-    <div className="page-container grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 py-3 lg:grid-cols-[auto_minmax(0,1fr)_auto] lg:gap-x-7">
+    <div className="page-container grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 py-2.5 min-[360px]:gap-x-3 sm:py-3 lg:grid-cols-[auto_minmax(0,1fr)_auto] lg:gap-x-7">
       <Link to="/" aria-label={`${brand.name} home`} className="col-start-1 row-start-1 flex min-w-0 items-center gap-2.5 rounded-lg text-foreground">
-        <StoreBrandMark logo={brand.logo} />
-        <span className="min-w-0 leading-none"><span className="block max-w-40 truncate text-lg font-bold tracking-tight sm:max-w-56 sm:text-2xl">{brand.name}</span><span className="mt-1.5 hidden truncate text-[9px] font-medium uppercase tracking-[.16em] text-muted sm:block">everyday essentials</span></span>
+        <StoreBrandMark logo={brand.logo} imageOnly={imageOnlyLogo} fallback={imageOnlyLogo ? brandText : null} />
+        {imageOnlyLogo ? null : brandText}
       </Link>
 
       <StoreSearch />
@@ -151,13 +153,13 @@ export function Header() {
         <Button asChild variant="ghost" size="sm"><Link to={accountPath} aria-label={accountLabel}><UserRound className="size-4" /><span className="hidden max-w-36 truncate xl:inline">{accountLabel}</span></Link></Button>
         <Tooltip content={messages.nav.cart}><Button variant="outline" size="sm" onClick={() => setCartOpen(true)} aria-label={`${messages.nav.cart}${cart?.itemCount ? `, ${cart.itemCount} items` : ""}`}><span className="relative"><ShoppingBag className="size-4" />{cart?.itemCount ? <span className="absolute -right-2.5 -top-2.5 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-[9px] leading-4 text-primary-foreground">{Math.min(cart.itemCount, 99)}</span> : null}</span><span className="hidden xl:inline">{messages.nav.cart}</span></Button></Tooltip>
         <Tooltip content={messages.common.theme}><IconButton label={messages.common.theme} tone="ghost" className="size-9" onClick={toggleMode}>{mode === "light" ? <Moon className="size-4" /> : <Sun className="size-4" />}</IconButton></Tooltip>
-        <Button variant="ghost" size="sm" onClick={toggleLocale} aria-label={messages.common.language}><Languages className="size-4" aria-hidden="true" /><span className="hidden xl:inline">{messages.common.language}</span></Button>
+        {brand.showLanguageToggle !== false ? <Button variant="ghost" size="sm" onClick={toggleLocale} aria-label={messages.common.language}><Languages className="size-4" aria-hidden="true" /><span className="hidden xl:inline">{messages.common.language}</span></Button> : null}
       </div>
 
       <div className="col-start-2 row-start-1 flex shrink-0 items-center gap-0.5 lg:hidden">
-        <IconButton label={messages.common.language} tone="ghost" className="size-11" onClick={toggleLocale}><Languages aria-hidden="true" className="size-4" /></IconButton>
-        <Button variant="ghost" size="sm" className="min-h-11 px-2.5" onClick={() => setCartOpen(true)} aria-label={`${messages.nav.cart}${cart?.itemCount ? `, ${cart.itemCount} items` : ""}`}><span className="relative"><ShoppingBag className="size-5" />{cart?.itemCount ? <span className="absolute -right-2.5 -top-2 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-[9px] leading-4 text-primary-foreground">{Math.min(cart.itemCount, 99)}</span> : null}</span></Button>
-        <Drawer title={messages.nav.menu} trigger={<IconButton label={messages.nav.menu} tone="ghost" className="size-11"><Menu className="size-5" /></IconButton>}>
+        {brand.showLanguageToggle !== false ? <IconButton label={messages.common.language} tone="ghost" className="size-9 min-[360px]:size-11" onClick={toggleLocale}><Languages aria-hidden="true" className="size-4" /></IconButton> : null}
+        <Button variant="ghost" size="sm" className="min-h-9 px-2 min-[360px]:min-h-11 min-[360px]:px-2.5" onClick={() => setCartOpen(true)} aria-label={`${messages.nav.cart}${cart?.itemCount ? `, ${cart.itemCount} items` : ""}`}><span className="relative"><ShoppingBag className="size-5" />{cart?.itemCount ? <span className="absolute -right-2.5 -top-2 grid min-w-4 place-items-center rounded-full bg-primary px-1 text-[9px] leading-4 text-primary-foreground">{Math.min(cart.itemCount, 99)}</span> : null}</span></Button>
+        <Drawer title={messages.nav.menu} trigger={<IconButton label={messages.nav.menu} tone="ghost" className="size-9 min-[360px]:size-11"><Menu className="size-5" /></IconButton>}>
           {(close) => <nav className="grid gap-2" aria-label="Mobile navigation">
             <Button asChild variant="ghost" className="justify-start"><Link to="/shop" onClick={close}><ShoppingBag className="size-4" />{messages.nav.shop}</Link></Button>
             <Button asChild variant="ghost" className="justify-start"><Link to="/#categories" onClick={close}><Search className="size-4" />{messages.nav.categories}</Link></Button>

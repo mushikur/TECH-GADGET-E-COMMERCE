@@ -1,13 +1,11 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Banknote, Ban, Box, ChevronDown, ChevronUp, CircleDollarSign, Copy, CreditCard, Eye, FileImage, Images, ImageUp, KeyRound, Link2, MapPinned, PackageCheck, Percent, Plus, ReceiptText, RefreshCw, RotateCcw, Route, Save, Settings2, ShieldCheck, ShoppingCart, TicketPercent, Trash2, TrendingUp, Truck } from "lucide-react";
-import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
-import { Link, useLocation } from "react-router";
+import { useQuery } from "@tanstack/react-query";
+import { Banknote, Ban, Box, Check, ChevronDown, CircleDollarSign, Copy, CreditCard, Eye, FileImage, ImageUp, Link2, PackageCheck, Percent, Plus, ReceiptText, RefreshCw, RotateCcw, Save, Settings2, ShieldCheck, ShoppingCart, TicketPercent, Trash2, TrendingUp, Truck } from "lucide-react";
+import { useState, type FormEvent } from "react";
+import { Link } from "react-router";
 
 import { AdminPageHeader, AdminTable, AdminToolbar, Notice, StatCard } from "@/components/admin/admin-resource-pages";
-import { HeroSectionEditor } from "@/components/admin/hero-section-editor";
-import { MediaPickerModal } from "@/components/admin/media-picker-modal";
-import { StoreLogoSettings } from "@/components/admin/store-logo-settings";
-import { StoreContactSettings } from "@/components/admin/store-contact-settings";
+import { AdminSettingsHub } from "@/components/admin/admin-settings-hub";
+import { HomepageControlPanel } from "@/components/admin/homepage-control-panel";
 import { EmptyState } from "@/components/states/empty-state";
 import { ErrorState } from "@/components/states/error-state";
 import { LoadingState } from "@/components/states/loading-state";
@@ -18,13 +16,11 @@ import { Input, Select, Textarea } from "@/components/ui/form-controls";
 import { ConfirmationDialog, Modal } from "@/components/ui/overlays";
 import { Pagination } from "@/components/ui/pagination";
 import { PriceDisplay } from "@/components/ui/price-display";
+import { useToast } from "@/components/ui/toast";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
-import { useAuth } from "@/hooks/use-auth";
-import { publishStorefrontCustomization } from "@/lib/storefront-customization-cache";
 import {
-  adminPlatformService, type AdminCmsBlock, type AdminCmsItem, type AdminCoupon, type AdminCustomer, type AdminMedia, type AdminOrder, type AdminPalette, type AdminReview, type AdminSettings, type AdminTheme, type AnalyticsMetrics, type AnalyticsProduct, type MediaPurpose,
+  adminPlatformService, type AdminCoupon, type AdminCustomer, type AdminMedia, type AdminOrder, type AdminReview, type AnalyticsMetrics, type AnalyticsProduct, type MediaPurpose,
 } from "@/services/admin-platform-service";
-import { authService } from "@/services/auth-service";
 import { getErrorMessage } from "@/utils/get-error-message";
 
 export type AdminPlatformKind = "orders" | "customers" | "payments" | "coupons" | "reviews" | "media" | "homepage" | "theme" | "analytics" | "settings";
@@ -35,7 +31,7 @@ const descriptions: Record<AdminPlatformKind, [string, string, string]> = {
   coupons: ["Promotions", "Coupons", "Create, edit, enable, and safely retire reusable promotion codes."],
   reviews: ["Trust & moderation", "Reviews", "Approve verified feedback, reject abuse, and remove inappropriate content."],
   media: ["Asset library", "Media", "Register and manage hosted assets; referenced files are protected from deletion."],
-  homepage: ["Storefront CMS", "Homepage", "Publish banners and homepage sections without changing storefront code."],
+  homepage: ["Storefront CMS", "Homepage", "Show, hide, reorder, or add any section on your storefront homepage."],
   theme: ["Brand system", "Theme", "Control the storefront palette, shape, typography, and preferred appearance."],
   analytics: ["Financial intelligence", "Sales & profit", "Server-calculated revenue, cost, profit, and product performance from immutable order snapshots."],
   settings: ["Platform control", "Settings", "Change your store name, logo, contact details, delivery charges, and payment options."],
@@ -51,16 +47,92 @@ function ListTools({ query, setQuery, status, setStatus, statuses }: { query: st
   return <AdminToolbar><Input label="Search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search records" /><Select label="Status" value={status} onChange={(event) => setStatus(event.target.value)}><option value="">All statuses</option>{statuses.map((item) => <option key={item} value={item}>{item.replaceAll("-", " ")}</option>)}</Select></AdminToolbar>;
 }
 
+function formatOrderDetails(order: AdminOrder) {
+  const addr = order.shippingAddressSnapshot;
+  const name = addr?.recipientName?.trim() || "Guest checkout";
+  const phone = addr?.phone?.trim();
+  const fullAddress = `${[addr?.line1, addr?.line2, addr?.area, addr?.district, addr?.division].filter(Boolean).join(", ")}${addr?.postalCode ? ` ${addr.postalCode}` : ""}`;
+  return [
+    `Name: ${name}`,
+    ...(phone ? [`Phone: ${phone}`] : []),
+    ...(fullAddress ? [`Address: ${fullAddress}`] : []),
+  ].join("\n");
+}
+
+const orderTransitions: Record<string, string[]> = {
+  pending: ["confirmed"],
+  confirmed: ["processing"],
+  processing: ["ready-to-ship"],
+  "ready-to-ship": ["shipment-created", "shipped"],
+  "shipment-created": ["picked-up", "in-transit"],
+  "picked-up": ["in-transit", "returned"],
+  "in-transit": ["delivered", "returned"],
+  shipped: ["delivered", "returned"],
+  delivered: ["returned", "refunded"],
+  returned: ["refunded"],
+};
+
+function OrderStatusSelect({ order, busy, onUpdate }: { order: AdminOrder; busy: boolean; onUpdate: (orderNumber: string, nextStatus: string) => void }) {
+  const nextStatuses = orderTransitions[order.status] ?? [];
+  if (!nextStatuses.length) {
+    return <Badge tone={order.status === "cancelled" ? "error" : "neutral"}>{order.status.replaceAll("-", " ")}</Badge>;
+  }
+  return (
+    <div className="relative inline-block">
+      <select
+        aria-label={`Order status for ${order.orderNumber}`}
+        value={order.status}
+        disabled={busy}
+        onChange={(event) => {
+          const next = event.target.value;
+          if (next && next !== order.status) onUpdate(order.orderNumber, next);
+        }}
+        className="theme-control h-9 cursor-pointer appearance-none pl-3 pr-8 text-xs font-semibold capitalize text-foreground disabled:opacity-50"
+      >
+        <option value={order.status}>{order.status.replaceAll("-", " ")}</option>
+        {nextStatuses.map((next) => (
+          <option key={next} value={next}>{next.replaceAll("-", " ")}</option>
+        ))}
+      </select>
+      <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted" aria-hidden="true" />
+    </div>
+  );
+}
+
 function OrdersPage() {
+  const toast = useToast();
   const [page, setPage] = useState(1);
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
   const [paymentStatus, setPaymentStatus] = useState("");
   const [shipmentStatus, setShipmentStatus] = useState("");
   const [sort, setSort] = useState("newest");
+  const [copiedOrderId, setCopiedOrderId] = useState<string>();
+  const [updatingOrder, setUpdatingOrder] = useState<string>();
   const debouncedQuery = useDebouncedValue(q, 300);
   const result = useQuery({ queryKey: ["admin-platform", "orders", page, debouncedQuery, status, paymentStatus, shipmentStatus, sort], queryFn: () => adminPlatformService.orders({ page, q: debouncedQuery || undefined, status: status || undefined, paymentStatus: paymentStatus || undefined, shipmentStatus: shipmentStatus || undefined, sort }) });
   const resetPage = (action: () => void) => { action(); setPage(1); };
+  const updateOrderStatus = async (orderNumber: string, nextStatus: string) => {
+    setUpdatingOrder(orderNumber);
+    try {
+      await adminPlatformService.updateOrder(orderNumber, nextStatus);
+      await result.refetch();
+      toast(`Order ${orderNumber} moved to ${nextStatus.replaceAll("-", " ")}.`, "success");
+    } catch (error) {
+      toast(getErrorMessage(error), "error");
+    } finally {
+      setUpdatingOrder(undefined);
+    }
+  };
+  const copyDetails = async (order: AdminOrder) => {
+    try {
+      await navigator.clipboard.writeText(formatOrderDetails(order));
+      setCopiedOrderId(order.id);
+      window.setTimeout(() => setCopiedOrderId((current) => (current === order.id ? undefined : current)), 1800);
+    } catch {
+      // Clipboard may be unavailable in restricted contexts
+    }
+  };
   const orderCards = result.data?.items.map((order: AdminOrder) => (
     <Card key={order.id} className="p-4 sm:p-5">
       <div className="flex items-start justify-between gap-3">
@@ -72,9 +144,15 @@ function OrdersPage() {
       </div>
       <div className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
         <div><span className="block text-xs uppercase tracking-wide text-muted">Customer</span><span className="font-semibold">{order.shippingAddressSnapshot?.recipientName ?? "Guest checkout"}</span>{order.shippingAddressSnapshot?.phone ? <span className="block text-xs text-muted">{order.shippingAddressSnapshot.phone}</span> : null}</div>
-        <div className="flex flex-wrap items-end gap-2 sm:justify-end"><Badge>{order.status.replaceAll("-", " ")}</Badge><Badge tone={order.paymentStatus === "paid" ? "success" : order.paymentStatus === "failed" || order.paymentStatus === "cancelled" ? "error" : "warning"}>{order.paymentStatus}</Badge><Badge tone={order.shipmentStatus === "delivered" ? "success" : order.shipmentStatus === "failed" || order.shipmentStatus === "cancelled" ? "error" : "neutral"}>{order.shipmentStatus.replaceAll("-", " ")}</Badge></div>
+        <div className="flex flex-wrap items-center gap-2 sm:justify-end"><OrderStatusSelect order={order} busy={updatingOrder === order.orderNumber} onUpdate={(num, next) => void updateOrderStatus(num, next)} /><Badge tone={order.shipmentStatus === "delivered" ? "success" : order.shipmentStatus === "failed" || order.shipmentStatus === "cancelled" ? "error" : "neutral"}>{order.shipmentStatus.replaceAll("-", " ")}</Badge></div>
       </div>
-      <Button asChild size="sm" variant="outline" className="mt-4 w-full sm:w-auto"><Link to={`/admin/orders/${order.orderNumber}`}><Eye className="size-4" />Open order</Link></Button>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Button asChild size="sm" variant="outline"><Link to={`/admin/orders/${order.orderNumber}`}><Eye className="size-4" />Open order</Link></Button>
+        <Button type="button" size="sm" variant="ghost" onClick={() => void copyDetails(order)}>
+          {copiedOrderId === order.id ? <Check className="size-4 text-success" /> : <Copy className="size-4" />}
+          {copiedOrderId === order.id ? "Copied" : "Copy details"}
+        </Button>
+      </div>
     </Card>
   ));
 
@@ -83,7 +161,7 @@ function OrdersPage() {
     <PageState query={result}>
       {result.data?.items.length ? <>
         <div className="grid gap-3 xl:hidden">{orderCards}</div>
-        <div className="hidden xl:block"><AdminTable headers={["Order", "Customer", "Payment", "Shipment", "Total", "Action"]}>{result.data.items.map((order: AdminOrder) => <tr key={order.id}><td className="px-4 py-4"><Link to={`/admin/orders/${order.orderNumber}`} className="font-bold text-foreground hover:text-primary">{order.orderNumber}</Link><span className="mt-1 block text-xs text-muted">{new Date(order.placedAt).toLocaleDateString("en-BD", { dateStyle: "medium" })} · {order.itemCount} item{order.itemCount === 1 ? "" : "s"}</span><span className="mt-2 block"><Badge>{order.status.replaceAll("-", " ")}</Badge></span></td><td className="px-4 py-4 text-muted"><span className="font-semibold text-foreground">{order.shippingAddressSnapshot?.recipientName ?? "Guest checkout"}</span>{order.shippingAddressSnapshot?.phone ? <span className="mt-1 block text-xs">{order.shippingAddressSnapshot.phone}</span> : null}</td><td className="px-4 py-4"><Badge tone={order.paymentStatus === "paid" ? "success" : order.paymentStatus === "failed" || order.paymentStatus === "cancelled" ? "error" : "warning"}>{order.paymentStatus}</Badge></td><td className="px-4 py-4"><Badge tone={order.shipmentStatus === "delivered" ? "success" : order.shipmentStatus === "failed" || order.shipmentStatus === "cancelled" ? "error" : "neutral"}>{order.shipmentStatus.replaceAll("-", " ")}</Badge></td><td className="px-4 py-4"><PriceDisplay amount={order.grandTotal / 100} /></td><td className="px-4 py-4"><Button asChild size="sm" variant="outline"><Link to={`/admin/orders/${order.orderNumber}`}><Eye className="size-4" />Open</Link></Button></td></tr>)}</AdminTable></div>
+        <div className="hidden xl:block"><AdminTable headers={["Order", "Customer", "Status", "Shipment", "Total", "Action"]}>{result.data.items.map((order: AdminOrder) => <tr key={order.id}><td className="px-4 py-4"><Link to={`/admin/orders/${order.orderNumber}`} className="font-bold text-foreground hover:text-primary">{order.orderNumber}</Link><span className="mt-1 block text-xs text-muted">{new Date(order.placedAt).toLocaleDateString("en-BD", { dateStyle: "medium" })} · {order.itemCount} item{order.itemCount === 1 ? "" : "s"}</span></td><td className="px-4 py-4 text-muted"><span className="font-semibold text-foreground">{order.shippingAddressSnapshot?.recipientName ?? "Guest checkout"}</span>{order.shippingAddressSnapshot?.phone ? <span className="mt-1 block text-xs">{order.shippingAddressSnapshot.phone}</span> : null}</td><td className="whitespace-nowrap px-4 py-4"><OrderStatusSelect order={order} busy={updatingOrder === order.orderNumber} onUpdate={(num, next) => void updateOrderStatus(num, next)} /></td><td className="whitespace-nowrap px-4 py-4"><Badge tone={order.shipmentStatus === "delivered" ? "success" : order.shipmentStatus === "failed" || order.shipmentStatus === "cancelled" ? "error" : "neutral"}>{order.shipmentStatus.replaceAll("-", " ")}</Badge></td><td className="whitespace-nowrap px-4 py-4"><PriceDisplay amount={order.grandTotal / 100} /></td><td className="whitespace-nowrap px-4 py-4"><div className="flex items-center gap-1.5"><Button asChild size="sm" variant="outline"><Link to={`/admin/orders/${order.orderNumber}`}><Eye className="size-4" />Open</Link></Button><Button type="button" size="sm" variant="ghost" onClick={() => void copyDetails(order)}>{copiedOrderId === order.id ? <Check className="size-4 text-success" /> : <Copy className="size-4" />}{copiedOrderId === order.id ? "Copied" : "Copy details"}</Button></div></td></tr>)}</AdminTable></div>
         <div className="mt-5"><Pagination page={result.data.pagination.page} pageCount={result.data.pagination.totalPages} onPageChange={setPage} /></div>
       </> : <EmptyState title="No orders found" description="Try clearing one or more search or status filters." />}
     </PageState>
@@ -122,74 +200,8 @@ function ReviewsPage() {
   return <><AdminToolbar><Select label="Moderation status" value={status} onChange={(event) => setStatus(event.target.value)}><option value="">All statuses</option><option>pending</option><option>approved</option><option>rejected</option></Select></AdminToolbar>{message ? <Notice>{message}</Notice> : null}<PageState query={result}>{result.data?.items.length ? <AdminTable headers={["Product", "Customer", "Review", "Status", "Actions"]}>{result.data.items.map((item) => <tr key={item.id}><td className="px-4 py-4 font-bold">{item.product?.name ?? "Product"}<span className="block text-xs font-normal text-muted">{item.rating}/5 · {item.verifiedPurchase ? "Verified purchase" : "Unverified"}</span></td><td className="px-4 py-4 text-muted">{item.customer?.displayName ?? "Customer"}</td><td className="max-w-sm px-4 py-4"><p className="line-clamp-2">{item.body}</p></td><td className="px-4 py-4"><Badge tone={item.status === "approved" ? "success" : item.status === "rejected" ? "error" : "warning"}>{item.status}</Badge></td><td className="px-4 py-4"><div className="flex flex-wrap gap-1"><Button size="sm" variant="ghost" onClick={() => void update(item, "approved")}>Approve</Button><Button size="sm" variant="ghost" onClick={() => void update(item, "rejected")}>Reject</Button><ConfirmationDialog trigger={<Button size="sm" variant="ghost">Delete</Button>} title="Delete this review?" description="This removes the review content from the customer and product record." confirmLabel="Delete review" onConfirm={() => void update(item)} /></div></td></tr>)}</AdminTable> : <EmptyState title="No reviews found" description="Customer product reviews will appear here." />}</PageState></>;
 }
 
-const emptyCmsItem = (index: number): AdminCmsItem => ({ key: `item-${index + 1}`, icon: "check", en: { title: "" }, bn: { title: "" } });
-
-function CmsForm({ item, media, close, saved }: { item?: AdminCmsBlock; media: AdminMedia[]; close: () => void; saved: () => Promise<unknown> }) {
-  const [error, setError] = useState("");
-  const [sectionType, setSectionType] = useState<NonNullable<AdminCmsBlock["sectionType"]>>(item?.sectionType ?? "product-section");
-  const [items, setItems] = useState<AdminCmsItem[]>(item?.items ?? []);
-  const [selectedMediaId, setSelectedMediaId] = useState(item?.media ?? "");
-  const [pickedMedia, setPickedMedia] = useState<AdminMedia>();
-  const [mediaPickerOpen, setMediaPickerOpen] = useState(false);
-  const updateItem = (index: number, locale: "en" | "bn", field: "title" | "description" | "eyebrow", value: string) => setItems((current) => current.map((entry, itemIndex) => itemIndex === index ? { ...entry, [locale]: { ...entry[locale], [field]: value } } : entry));
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault(); setError(""); const data = new FormData(event.currentTarget);
-    const ctaHref = String(data.get("ctaHref") ?? "").trim(); const enCta = String(data.get("enCta") ?? "").trim(); const bnCta = String(data.get("bnCta") ?? "").trim(); const mediaId = selectedMediaId;
-    const selectionSource = String(data.get("selectionSource") ?? "featured") as NonNullable<AdminCmsBlock["selection"]>["source"];
-    const input = {
-      kind: "homepage-section" as const, placement: "homepage", sectionKey: String(data.get("sectionKey")), sectionType,
-      translations: {
-        en: { title: String(data.get("enTitle")), ...(String(data.get("enEyebrow") ?? "") ? { eyebrow: String(data.get("enEyebrow")) } : {}), ...(String(data.get("enDescription") ?? "") ? { description: String(data.get("enDescription")) } : {}), ...(enCta ? { ctaLabel: enCta } : {}) },
-        bn: { title: String(data.get("bnTitle")), ...(String(data.get("bnEyebrow") ?? "") ? { eyebrow: String(data.get("bnEyebrow")) } : {}), ...(String(data.get("bnDescription") ?? "") ? { description: String(data.get("bnDescription")) } : {}), ...(bnCta ? { ctaLabel: bnCta } : {}) },
-      },
-      items: items.filter((entry) => entry.en.title.trim() && entry.bn.title.trim()), ...(mediaId ? { media: mediaId } : {}), ...(ctaHref ? { ctaHref } : {}),
-      ...(sectionType === "product-section" ? { selection: { source: selectionSource, products: [] } } : {}),
-      enabled: data.get("enabled") === "true", sortOrder: Number(data.get("sortOrder")), status: String(data.get("status")) as AdminCmsBlock["status"],
-    };
-    try { if (item) await adminPlatformService.updateHomepage(item.id, input); else await adminPlatformService.createHomepage(input); await saved(); close(); } catch (reason) { setError(getErrorMessage(reason)); }
-  };
-  const selectedAsset = pickedMedia?.id === selectedMediaId ? pickedMedia : media.find((asset) => asset.id === selectedMediaId);
-  return <><form className="grid gap-5" onSubmit={submit}>{error ? <Notice tone="error">{error}</Notice> : null}
-    <div className="grid gap-4 sm:grid-cols-2"><Input label="Section key" name="sectionKey" pattern="[a-z0-9]+(?:-[a-z0-9]+)*" defaultValue={item?.sectionKey} placeholder="featured-gadgets" required /><Select label="Section type" name="sectionType" value={sectionType} onChange={(event) => setSectionType(event.target.value as typeof sectionType)}><option value="hero">Hero</option><option value="banner">Banner</option><option value="product-section">Product section</option><option value="category-section">Category section</option><option value="brand-section">Brand section</option><option value="promotion">Promotion</option><option value="cta">CTA</option><option value="testimonials">Testimonials</option><option value="trust">Trust section</option>{item?.sectionType === "newsletter" ? <option value="newsletter">Newsletter (legacy)</option> : null}</Select></div>
-    <div className="grid gap-4 sm:grid-cols-2">
-      <div className="grid content-start gap-2">
-        <span className="text-sm font-medium text-foreground">Image</span>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" size="sm" variant="outline" onClick={() => setMediaPickerOpen(true)}><Images className="size-4" />Select image from media</Button>
-          {selectedMediaId ? <Button type="button" size="sm" variant="ghost" onClick={() => { setSelectedMediaId(""); setPickedMedia(undefined); }}>Remove</Button> : null}
-        </div>
-        {selectedAsset?.publicUrl ? <div className="flex items-center gap-2.5 rounded-lg border border-line bg-background p-2"><img src={selectedAsset.publicUrl} alt="" className="size-10 shrink-0 rounded object-cover" /><span className="min-w-0 truncate text-xs text-muted">{selectedAsset.alt || selectedAsset.originalName || selectedAsset.storageKey}</span></div> : <p className="text-xs text-muted">No image selected</p>}
-      </div>
-      {sectionType === "product-section" ? <Select label="Product source" name="selectionSource" defaultValue={item?.selection?.source ?? "featured"}><option value="featured">Featured</option><option value="new-arrival">New arrivals</option><option value="bestseller">Best sellers</option><option value="trending">Trending</option><option value="flash">Flash deals</option><option value="accessories">Accessories</option></Select> : <div />}
-    </div>
-    <div className="grid gap-5 rounded-card border border-line p-4 lg:grid-cols-2"><fieldset className="grid gap-3"><legend className="mb-2 font-black">English</legend><Input label="Eyebrow" name="enEyebrow" defaultValue={item?.translations?.en.eyebrow} /><Input label="Title" name="enTitle" defaultValue={item?.translations?.en.title} required /><Textarea label="Description" name="enDescription" defaultValue={item?.translations?.en.description} /><Input label="CTA label" name="enCta" defaultValue={item?.translations?.en.ctaLabel} /></fieldset><fieldset className="grid gap-3"><legend className="mb-2 font-black">বাংলা</legend><Input label="ছোট শিরোনাম" name="bnEyebrow" defaultValue={item?.translations?.bn.eyebrow} /><Input label="শিরোনাম" name="bnTitle" defaultValue={item?.translations?.bn.title} required /><Textarea label="বিবরণ" name="bnDescription" defaultValue={item?.translations?.bn.description} /><Input label="বাটনের লেখা" name="bnCta" defaultValue={item?.translations?.bn.ctaLabel} /></fieldset></div>
-    <Input label="CTA URL" name="ctaHref" defaultValue={item?.ctaHref} placeholder="/shop or https://example.com" hint="Only internal paths and HTTPS URLs are accepted." />
-    {sectionType === "testimonials" || sectionType === "trust" ? <div className="grid gap-3"><div className="flex items-center justify-between"><div><h3 className="font-black">Section items</h3><p className="text-xs text-muted">Edit the bilingual cards shown in this section.</p></div><Button type="button" variant="outline" size="sm" disabled={items.length >= 12} onClick={() => setItems((current) => [...current, emptyCmsItem(current.length)])}><Plus className="size-4" />Add item</Button></div>{items.map((entry, index) => <Card key={`${entry.key}-${index}`} className="grid gap-3 p-4"><div className="flex items-center justify-between"><Input label="Item key" value={entry.key} onChange={(event) => setItems((current) => current.map((value, itemIndex) => itemIndex === index ? { ...value, key: event.target.value } : value))} /><Button type="button" size="sm" variant="ghost" onClick={() => setItems((current) => current.filter((_, itemIndex) => itemIndex !== index))}><Trash2 className="size-4" />Remove</Button></div><div className="grid gap-3 lg:grid-cols-2"><div className="grid gap-3"><Input label="English title" value={entry.en.title} onChange={(event) => updateItem(index, "en", "title", event.target.value)} /><Textarea label="English description" value={entry.en.description ?? ""} onChange={(event) => updateItem(index, "en", "description", event.target.value)} /><Input label="English meta" value={entry.en.eyebrow ?? ""} onChange={(event) => updateItem(index, "en", "eyebrow", event.target.value)} /></div><div className="grid gap-3"><Input label="বাংলা শিরোনাম" value={entry.bn.title} onChange={(event) => updateItem(index, "bn", "title", event.target.value)} /><Textarea label="বাংলা বিবরণ" value={entry.bn.description ?? ""} onChange={(event) => updateItem(index, "bn", "description", event.target.value)} /><Input label="বাংলা মেটা" value={entry.bn.eyebrow ?? ""} onChange={(event) => updateItem(index, "bn", "eyebrow", event.target.value)} /></div></div></Card>)}</div> : null}
-    <div className="grid gap-4 sm:grid-cols-3"><Input label="Sort order" name="sortOrder" type="number" min="0" defaultValue={item?.sortOrder ?? 0} /><Select label="Visibility" name="enabled" defaultValue={String(item?.enabled ?? true)}><option value="true">Enabled</option><option value="false">Disabled</option></Select><Select label="Publishing" name="status" defaultValue={item?.status ?? "draft"}><option value="draft">Draft</option><option value="published">Published</option><option value="archived">Archived</option></Select></div>
-    <Button type="submit"><Save className="size-4" />Save section</Button>
-  </form>
-  <MediaPickerModal open={mediaPickerOpen} onOpenChange={setMediaPickerOpen} selectedIds={selectedMediaId ? [selectedMediaId] : []} onSelect={([asset]) => { if (!asset) return; setSelectedMediaId(asset.id); setPickedMedia(asset); }} title="Select section image" description="Choose an image from your media library for this homepage section." /></>;
-}
-
 function HomepagePage() {
-  const queryClient = useQueryClient();
-  const [open, setOpen] = useState(false); const [edit, setEdit] = useState<AdminCmsBlock>(); const [message, setMessage] = useState("");
-  const result = useQuery({ queryKey: ["admin-platform", "homepage"], queryFn: () => adminPlatformService.homepage({ limit: 100 }) });
-  const media = useQuery({ queryKey: ["admin-platform", "media", "cms"], queryFn: () => adminPlatformService.media({ limit: 100, status: "ready" }) });
-  const refreshAll = async () => { await result.refetch(); await publishStorefrontCustomization(queryClient); };
-  const remove = async (item: AdminCmsBlock) => { try { await adminPlatformService.deleteHomepage(item.id); setMessage("Homepage section deleted."); await refreshAll(); } catch (error) { setMessage(getErrorMessage(error)); } };
-  const move = async (item: AdminCmsBlock, direction: -1 | 1) => {
-    const ordered = [...(result.data?.items ?? [])].sort((a, b) => a.sortOrder - b.sortOrder); const index = ordered.findIndex((entry) => entry.id === item.id); const other = ordered[index + direction]; if (!other) return;
-    try { await Promise.all([adminPlatformService.updateHomepage(item.id, { sortOrder: other.sortOrder }), adminPlatformService.updateHomepage(other.id, { sortOrder: item.sortOrder })]); setMessage("Homepage order updated."); await refreshAll(); } catch (error) { setMessage(getErrorMessage(error)); }
-  };
-  const homepageItems = result.data?.items ?? [];
-  const heroBlock = homepageItems.find((item) => item.sectionKey === "hero" || item.sectionType === "hero");
-  return <>
-    {!result.isPending && !result.isError ? <HeroSectionEditor key={heroBlock?.id ?? "new-hero"} hero={heroBlock} media={media.data?.items ?? []} onSaved={() => result.refetch()} /> : null}
-    <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><Button onClick={() => { setEdit(undefined); setOpen(true); }}><Plus className="size-4" />New section</Button><Button asChild variant="outline"><Link to="/" target="_blank" rel="noreferrer"><Eye className="size-4" />Open storefront preview</Link></Button></div>{message ? <Notice>{message}</Notice> : null}<Modal open={open} onOpenChange={setOpen} title={edit ? "Edit homepage section" : "Create homepage section"} description="Content is stored bilingually and rendered from the public storefront configuration."><CmsForm {...(edit ? { item: edit } : {})} media={media.data?.items ?? []} close={() => setOpen(false)} saved={refreshAll} /></Modal><PageState query={result}>{homepageItems.length ? <>
-    <div className="grid gap-3 md:hidden">{homepageItems.map((item, index) => <Card key={item.id} className="p-4"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><h2 className="truncate font-black">{item.translations?.en.title ?? item.title ?? "Untitled"}</h2><p className="mt-1 truncate text-xs text-muted">{item.sectionKey ?? item.placement} · {item.sectionType?.replaceAll("-", " ") ?? item.kind.replaceAll("-", " ")}</p></div><span className="text-sm font-black text-muted">#{item.sortOrder}</span></div><div className="mt-4 flex flex-wrap gap-2"><Badge tone={item.enabled ? "success" : "neutral"}>{item.enabled ? "enabled" : "disabled"}</Badge><Badge tone={item.status === "published" ? "success" : "neutral"}>{item.status}</Badge></div><div className="mt-4 grid grid-cols-2 gap-2"><Button aria-label={`Move ${item.translations?.en.title ?? "section"} up`} size="sm" variant="ghost" disabled={index === 0} onClick={() => void move(item, -1)}><ChevronUp className="size-4" />Up</Button><Button aria-label={`Move ${item.translations?.en.title ?? "section"} down`} size="sm" variant="ghost" disabled={index === homepageItems.length - 1} onClick={() => void move(item, 1)}><ChevronDown className="size-4" />Down</Button><Button size="sm" variant="outline" onClick={() => { setEdit(item); setOpen(true); }}>Edit</Button><ConfirmationDialog trigger={<Button size="sm" variant="ghost">Delete</Button>} title={`Delete ${item.translations?.en.title ?? item.title ?? "this section"}?`} description="This removes the section configuration. Product and media records are not deleted." confirmLabel="Delete section" onConfirm={() => void remove(item)} /></div></Card>)}</div>
-    <div className="hidden md:block"><AdminTable headers={["Section", "Type", "Order", "Visibility", "Publishing", "Actions"]}>{homepageItems.map((item, index) => <tr key={item.id}><td className="px-4 py-4 font-bold">{item.translations?.en.title ?? item.title ?? "Untitled"}<span className="block text-xs font-normal text-muted">{item.sectionKey ?? item.placement}</span></td><td className="px-4 py-4 text-muted">{item.sectionType?.replaceAll("-", " ") ?? item.kind.replaceAll("-", " ")}</td><td className="px-4 py-4"><div className="flex items-center gap-1"><span className="min-w-8">{item.sortOrder}</span><Button aria-label="Move up" size="sm" variant="ghost" disabled={index === 0} onClick={() => void move(item, -1)}><ChevronUp className="size-4" /></Button><Button aria-label="Move down" size="sm" variant="ghost" disabled={index === homepageItems.length - 1} onClick={() => void move(item, 1)}><ChevronDown className="size-4" /></Button></div></td><td className="px-4 py-4"><Badge tone={item.enabled ? "success" : "neutral"}>{item.enabled ? "enabled" : "disabled"}</Badge></td><td className="px-4 py-4"><Badge tone={item.status === "published" ? "success" : "neutral"}>{item.status}</Badge></td><td className="px-4 py-4"><div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => { setEdit(item); setOpen(true); }}>Edit</Button><ConfirmationDialog trigger={<Button size="sm" variant="ghost">Delete</Button>} title={`Delete ${item.translations?.en.title ?? item.title ?? "this section"}?`} description="This removes the section configuration. Product and media records are not deleted." confirmLabel="Delete section" onConfirm={() => void remove(item)} /></div></td></tr>)}</AdminTable></div>
-  </> : <EmptyState title="No homepage content" description="Create the first bilingual managed section." />}</PageState></>;
+  return <HomepageControlPanel />;
 }
 
 function MediaForm({ close, saved }: { close: () => void; saved: () => Promise<unknown> }) {
@@ -228,67 +240,8 @@ function MediaPage() {
     <PageState query={result}>{result.data?.items.length ? <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{result.data.items.map((item) => <Card key={item.id} className="overflow-hidden"><button type="button" className="relative block aspect-[4/3] w-full overflow-hidden bg-background" onClick={() => setPreview(item)} aria-label={`Preview ${item.alt ?? item.originalName ?? "media"}`}>{item.kind === "image" && item.publicUrl ? <img src={item.publicUrl} srcSet={mediaVariants(item).filter((variant) => variant.format === "webp").map((variant) => `${variant.publicUrl} ${variant.width}w`).join(", ") || undefined} sizes="(max-width: 640px) 100vw, (max-width: 1280px) 50vw, 33vw" alt={item.alt ?? ""} className="size-full object-cover transition duration-300 hover:scale-[1.03]" loading="lazy" decoding="async" /> : <span className="grid size-full place-items-center"><FileImage className="size-10 text-muted" /></span>}<span className="absolute left-3 top-3"><Badge tone={item.status === "ready" ? "success" : item.status === "failed" ? "error" : "warning"}>{item.status}</Badge></span></button><div className="p-4"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><h2 className="truncate font-black">{item.alt ?? item.originalName ?? item.storageKey}</h2><p className="mt-1 truncate text-xs text-muted">{mediaPurpose(item).replaceAll("-", " ")} · {item.storageProvider}</p></div><span className="shrink-0 text-xs font-bold text-muted">v{item.version ?? 1}</span></div><p className="mt-3 text-xs text-muted">{item.width && item.height ? `${item.width}×${item.height} · ` : ""}{(item.sizeBytes / 1024).toFixed(1)} KB · {mediaVariants(item).length} variants</p><div className="mt-4 grid grid-cols-2 gap-2"><Button size="sm" variant="outline" disabled={!item.publicUrl} onClick={() => void copyUrl(item)}><Copy className="size-4" />Copy URL</Button><Button size="sm" variant="outline" disabled={item.status !== "ready" || item.kind !== "image"} onClick={() => setAssign(item)}><Link2 className="size-4" />Assign</Button><Button size="sm" variant="ghost" disabled={item.kind !== "image"} onClick={() => setReplace(item)}><RefreshCw className="size-4" />Replace</Button><ConfirmationDialog trigger={<Button size="sm" variant="ghost"><Trash2 className="size-4" />Delete</Button>} title="Delete media asset?" description="Deletion is blocked if products, variants, categories, brands, CMS, reviews, returns, users, or site settings reference it." confirmLabel="Delete if unused" onConfirm={() => void remove(item)} /></div></div></Card>)}</div> : <EmptyState title="No media found" description="Upload the first optimized catalog or homepage image." />}</PageState></>;
 }
 
-const lightDefaults: Required<AdminPalette> = { primary: "#bd4d28", primaryForeground: "#fffaf6", secondary: "#242528", secondaryForeground: "#fffaf6", accent: "#f7c5a6", background: "#f8f7f4", surface: "#fffdfb", surfaceRaised: "#ffffff", text: "#232427", mutedText: "#666a70", border: "#e5e2dd", success: "#257a5c", warning: "#a76320", error: "#b74047" };
-const darkDefaults: Required<AdminPalette> = { primary: "#f19b72", primaryForeground: "#211c1a", secondary: "#e9e5df", secondaryForeground: "#242528", accent: "#754934", background: "#191a1c", surface: "#232426", surfaceRaised: "#2b2c2f", text: "#f5f2ee", mutedText: "#b9b7b3", border: "#454548", success: "#87d6ae", warning: "#f0ba77", error: "#f49ca1" };
-const paletteFields = Object.keys(lightDefaults) as Array<keyof Required<AdminPalette>>;
-
-function ThemeEditor({ settings, media }: { settings: AdminSettings; media: AdminMedia[] }) {
-  const queryClient = useQueryClient(); const [message, setMessage] = useState(""); const [previewMode, setPreviewMode] = useState<"light" | "dark">("light");
-  const [faviconPickerOpen, setFaviconPickerOpen] = useState(false);
-  const [pickedFavicon, setPickedFavicon] = useState<AdminMedia>();
-  const currentBrand = { siteName: settings.siteName, favicon: settings.favicon ?? "", defaultLocale: settings.defaultLocale };
-  const [brandEdits, setBrand] = useState<Partial<typeof currentBrand>>({});
-  const brand = { ...currentBrand, ...brandEdits };
-  const [theme, setTheme] = useState<Required<Pick<AdminTheme, "mode" | "buttonStyle" | "radiusPx" | "fontKey">> & { light: Required<AdminPalette>; dark: Required<AdminPalette> }>({ mode: settings.theme?.mode ?? "system", buttonStyle: settings.theme?.buttonStyle ?? "rounded", radiusPx: settings.theme?.radiusPx ?? 16, fontKey: settings.theme?.fontKey ?? "inter", light: { ...lightDefaults, ...settings.theme?.light }, dark: { ...darkDefaults, ...settings.theme?.dark } });
-  const updatePalette = (mode: "light" | "dark", key: keyof AdminPalette, value: string) => setTheme((current) => ({ ...current, [mode]: { ...current[mode], [key]: value } }));
-  const [publishing, setPublishing] = useState(false);
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setMessage("");
-    setPublishing(true);
-    let changed = false;
-    try {
-      const updatedTheme = await adminPlatformService.updateTheme(theme);
-      queryClient.setQueryData(["admin-platform", "settings"], updatedTheme);
-      changed = true;
-      if (Object.keys(brandEdits).length) {
-        const { favicon, ...identity } = brandEdits;
-        const updated = await adminPlatformService.updateSettings({
-          ...identity,
-          ...(favicon !== undefined ? { favicon: favicon || null } : {}),
-        });
-        queryClient.setQueryData(["admin-platform", "settings"], updated);
-        setBrand({});
-      }
-      setMessage("Brand and theme published.");
-    } catch (error) {
-      setMessage(getErrorMessage(error));
-    } finally {
-      if (changed) await publishStorefrontCustomization(queryClient);
-      setPublishing(false);
-    }
-  };
-  const colors = theme[previewMode];
-  const previewStyle: CSSProperties = { background: colors.background, color: colors.text, borderColor: colors.border, borderRadius: `${theme.radiusPx}px`, fontFamily: theme.fontKey === "bangla-friendly" ? '"Hind Siliguri", "Noto Sans Bengali Variable", sans-serif' : theme.fontKey === "system" ? '"Segoe UI", system-ui, sans-serif' : '"Plus Jakarta Sans Variable", sans-serif' };
-  const readyImages = media.filter((asset) => asset.kind === "image" && asset.status === "ready" && asset.publicUrl);
-  const logoUrl = readyImages.find((asset) => asset.id === settings.logo)?.publicUrl;
-  const faviconAsset = pickedFavicon?.id === brand.favicon ? pickedFavicon : readyImages.find((asset) => asset.id === brand.favicon);
-  return <><form className="grid gap-6" onSubmit={submit}>{message ? <Notice>{message}</Notice> : null}
-    <Card className="p-5 sm:p-7"><h2 className="text-lg font-black">Brand identity</h2><p className="mt-1 text-sm text-muted">These values appear throughout the public storefront without a code change.</p><div className="mt-5 grid gap-4 sm:grid-cols-2"><Input label="Brand name" value={brand.siteName} onChange={(event) => setBrand((current) => ({ ...current, siteName: event.target.value }))} required /><Select label="Default language" value={brand.defaultLocale} onChange={(event) => setBrand((current) => ({ ...current, defaultLocale: event.target.value as "en" | "bn" }))}><option value="en">English</option><option value="bn">বাংলা</option></Select><Link className="self-center text-sm font-semibold text-primary underline" to="/admin/settings#store-logo">Edit store logo</Link><div className="grid content-start gap-2"><span className="text-sm font-medium text-foreground">Favicon</span><div className="flex flex-wrap items-center gap-2"><Button type="button" size="sm" variant="outline" onClick={() => setFaviconPickerOpen(true)}><Images className="size-4" />Select image from media</Button>{brand.favicon ? <Button type="button" size="sm" variant="ghost" onClick={() => { setPickedFavicon(undefined); setBrand((current) => ({ ...current, favicon: "" })); }}>Default favicon</Button> : null}</div>{faviconAsset?.publicUrl ? <div className="flex items-center gap-2.5 rounded-lg border border-line bg-background p-2"><img src={faviconAsset.publicUrl} alt="" className="size-8 shrink-0 rounded object-contain" /><span className="min-w-0 truncate text-xs text-muted">{faviconAsset.alt || faviconAsset.originalName || faviconAsset.storageKey}</span></div> : <p className="text-xs text-muted">Using default favicon</p>}</div></div></Card>
-    <Card className="p-5 sm:p-7"><h2 className="text-lg font-black">Shape and typography</h2><div className="mt-5 grid gap-4 sm:grid-cols-2"><Select label="Appearance" value={theme.mode} onChange={(event) => setTheme((current) => ({ ...current, mode: event.target.value as AdminTheme["mode"] ?? "system" }))}><option value="system">Follow device</option><option value="light">Light</option><option value="dark">Dark</option></Select><Select label="Button style" value={theme.buttonStyle} onChange={(event) => setTheme((current) => ({ ...current, buttonStyle: event.target.value as typeof current.buttonStyle }))}><option value="soft">Soft</option><option value="rounded">Rounded</option><option value="pill">Pill</option></Select><Select label="Font" value={theme.fontKey} onChange={(event) => setTheme((current) => ({ ...current, fontKey: event.target.value as typeof current.fontKey }))}><option value="inter">Inter</option><option value="system">System</option><option value="bangla-friendly">Bangla friendly</option></Select><Input label="Corner radius (px)" type="number" min="0" max="32" value={theme.radiusPx} onChange={(event) => setTheme((current) => ({ ...current, radiusPx: Number(event.target.value) }))} /></div></Card>
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_24rem]"><Card className="p-5 sm:p-7"><div className="flex flex-wrap items-center justify-between gap-3"><div><h2 className="text-lg font-black">Color tokens</h2><p className="mt-1 text-sm text-muted">Only validated hex colors become CSS variables.</p></div><div className="flex rounded-xl border border-line p-1"><Button type="button" size="sm" variant={previewMode === "light" ? "primary" : "ghost"} onClick={() => setPreviewMode("light")}>Light</Button><Button type="button" size="sm" variant={previewMode === "dark" ? "primary" : "ghost"} onClick={() => setPreviewMode("dark")}>Dark</Button></div></div><div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{paletteFields.map((key) => <Input key={`${previewMode}-${key}`} label={key.replace(/([A-Z])/g, " $1")} type="color" value={theme[previewMode][key]} onChange={(event) => updatePalette(previewMode, key, event.target.value)} />)}</div></Card>
-      <div className="xl:sticky xl:top-24 xl:self-start"><div className="mb-2 flex items-center gap-2 text-sm font-black"><Eye className="size-4" />Safe live preview</div><div className="overflow-hidden border p-5 shadow-soft" style={previewStyle}><div className="flex items-center gap-3">{logoUrl ? <img src={logoUrl} alt="" className="h-10 w-auto max-w-24 object-contain" /> : null}<strong>{brand.siteName}</strong></div><div className="mt-8 rounded-xl border p-4" style={{ background: colors.surface, borderColor: colors.border }}><span className="text-xs font-black uppercase tracking-widest" style={{ color: colors.primary }}>Premium technology</span><h3 className="mt-2 text-2xl font-black">Future-ready products</h3><p className="mt-2 text-sm" style={{ color: colors.mutedText }}>প্রিমিয়াম প্রযুক্তি, আপনার পছন্দমতো।</p><button type="button" className="mt-5 px-4 py-2 text-sm font-black" style={{ background: colors.primary, color: colors.primaryForeground, borderRadius: theme.buttonStyle === "pill" ? "999px" : theme.buttonStyle === "soft" ? `${Math.max(4, theme.radiusPx * 0.6)}px` : `${theme.radiusPx}px` }}>Shop now</button></div></div></div></div>
-    <Button type="submit" size="lg" className="w-fit" disabled={publishing}><Save className="size-4" />{publishing ? "Publishing…" : "Publish customization"}</Button>
-  </form>
-  <MediaPickerModal open={faviconPickerOpen} onOpenChange={setFaviconPickerOpen} selectedIds={brand.favicon ? [brand.favicon] : []} onSelect={([asset]) => { if (!asset) return; setPickedFavicon(asset); setBrand((current) => ({ ...current, favicon: asset.id })); }} title="Select favicon" description="Choose an image from your media library to use as your storefront favicon." /></>;
-}
-
 function ThemePage() {
-  const settings = useQuery({ queryKey: ["admin-platform", "settings"], queryFn: adminPlatformService.settings });
-  const media = useQuery({ queryKey: ["admin-platform", "media", "theme"], queryFn: () => adminPlatformService.media({ limit: 100, status: "ready" }) });
-  if (settings.isLoading || media.isLoading) return <LoadingState />;
-  if (settings.isError || media.isError || !settings.data) return <ErrorState message={getErrorMessage(settings.error ?? media.error)} onRetry={() => { void settings.refetch(); void media.refetch(); }} />;
-  return <ThemeEditor settings={settings.data} media={media.data?.items ?? []} />;
+  return <AdminSettingsHub initialTab="theme" />;
 }
 
 const comparisonText = (change: number | null) => change == null ? "No prior baseline" : `${change > 0 ? "+" : ""}${change}% vs previous period`;
@@ -341,55 +294,7 @@ function AnalyticsPage() {
 }
 
 function SettingsPage() {
-  const { hash } = useLocation();
-  const { user } = useAuth();
-  const queryClient = useQueryClient();
-  const [message, setMessage] = useState("");
-  const [credentialMessage, setCredentialMessage] = useState("");
-  const [savingCredentials, setSavingCredentials] = useState(false);
-  const result = useQuery({ queryKey: ["admin-platform", "settings"], queryFn: adminPlatformService.settings });
-  const [savingIdentity, setSavingIdentity] = useState(false);
-  useEffect(() => {
-    if (result.isSuccess && hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: "start" });
-  }, [hash, result.isSuccess]);
-  const submit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (savingIdentity) return;
-    const data = new FormData(event.currentTarget);
-    setMessage("");
-    setSavingIdentity(true);
-    try {
-      const updated = await adminPlatformService.updateSettings({
-        siteName: String(data.get("siteName")),
-        supportEmail: String(data.get("supportEmail") ?? "").trim() || null,
-        defaultLocale: String(data.get("defaultLocale")) as "en" | "bn",
-      });
-      queryClient.setQueryData(["admin-platform", "settings"], updated);
-      await publishStorefrontCustomization(queryClient);
-      setMessage("Store identity saved.");
-    } catch (error) {
-      setMessage(getErrorMessage(error));
-    } finally {
-      setSavingIdentity(false);
-    }
-  };
-  const changeCredentials = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault(); setCredentialMessage("");
-    const form = event.currentTarget; const data = new FormData(form);
-    const currentPassword = String(data.get("currentPassword") ?? "");
-    const email = String(data.get("email") ?? "").trim();
-    const newPassword = String(data.get("newPassword") ?? "");
-    const confirmPassword = String(data.get("confirmPassword") ?? "");
-    if (newPassword !== confirmPassword) { setCredentialMessage("New passwords do not match."); return; }
-    setSavingCredentials(true);
-    try {
-      await authService.changeAdminCredentials({ currentPassword, ...(email ? { email } : {}), ...(newPassword ? { newPassword } : {}) });
-      setCredentialMessage("Credentials updated. Redirecting to secure admin sign in…");
-      window.setTimeout(() => window.location.assign("/admin/login"), 700);
-    } catch (error) { setCredentialMessage(getErrorMessage(error)); }
-    finally { setSavingCredentials(false); }
-  };
-  return <PageState query={result}>{result.data ? <><nav aria-label="Find a setting" className="mb-5 flex flex-wrap gap-2">{[["store-identity", "Name & language"], ["store-logo", "Store logo"], ["store-contact", "Contact & social links"], ["admin-sign-in", "Change login"]].map(([id, label]) => <Button key={id} asChild size="sm" variant="outline"><Link to={`#${id}`}>{label}</Link></Button>)}</nav><div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]"><div className="grid content-start gap-6"><Card id="store-identity" className="scroll-mt-24 p-5 sm:p-7">{message ? <Notice>{message}</Notice> : null}<h2 className="text-lg font-black">Store identity</h2><form className="mt-5 grid gap-4" onSubmit={submit}><Input label="Site name" name="siteName" maxLength={120} defaultValue={result.data.siteName} required /><Input label="Support email" name="supportEmail" type="email" defaultValue={result.data.supportEmail ?? ""} /><Select label="Default language" name="defaultLocale" defaultValue={result.data.defaultLocale}><option value="en">English</option><option value="bn">বাংলা</option></Select><Input label="Currency" value={result.data.currency} disabled /><Button type="submit" disabled={savingIdentity}><Save className="size-4" />{savingIdentity ? "Saving…" : "Save identity"}</Button></form></Card><StoreLogoSettings siteName={result.data.siteName} logoId={result.data.logo} /><StoreContactSettings settings={result.data} /><Card id="admin-sign-in" className="scroll-mt-24 p-5 sm:p-7"><div className="flex items-start gap-3"><span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent/25 text-primary"><KeyRound className="size-5" /></span><div><h2 className="text-lg font-black">Admin login credentials</h2><p className="mt-1 text-xs leading-5 text-muted">Change the email used as your admin username, your password, or both. Your current password is always required.</p></div></div>{credentialMessage ? <div className="mt-5"><Notice>{credentialMessage}</Notice></div> : null}<form className="mt-5 grid gap-4" onSubmit={changeCredentials}><Input label="Admin email (username)" name="email" type="email" defaultValue={user?.email ?? ""} autoComplete="username" required /><Input label="Current password" name="currentPassword" type="password" autoComplete="current-password" required /><div className="grid gap-4 sm:grid-cols-2"><Input label="New password" name="newPassword" type="password" autoComplete="new-password" minLength={10} hint="Leave blank to keep the current password." /><Input label="Confirm new password" name="confirmPassword" type="password" autoComplete="new-password" minLength={10} /></div><div className="rounded-xl border border-warning/25 bg-warning/10 p-3 text-xs leading-5 text-muted"><strong className="text-warning">Security:</strong> saving changes signs out every admin session. Sign in again using the new credentials.</div><Button type="submit" disabled={savingCredentials}><KeyRound className="size-4" />{savingCredentials ? "Updating…" : "Update admin credentials"}</Button></form></Card></div><div className="grid content-start gap-3">{[{ to: "/admin/settings/delivery", title: "Delivery charges", text: "Set inside and outside Dhaka rates", icon: MapPinned }, { to: "/admin/settings/checkout", title: "Payment methods", text: "COD, wallet and gateway availability and charges", icon: CreditCard }, { to: "/admin/settings/couriers", title: "Courier providers", text: "Protected credentials, modes and tracking adapters", icon: Route }, { to: "/admin/theme", title: "Theme system", text: "Brand tokens, radius, fonts and appearance", icon: ShieldCheck }].map(({ to, title, text, icon: Icon }) => <Link to={to} key={to} className="rounded-card border border-line bg-surface p-4 shadow-soft transition hover:-translate-y-0.5 hover:shadow-lift"><span className="grid size-10 place-items-center rounded-xl bg-accent/25 text-primary"><Icon className="size-5" /></span><h3 className="mt-3 font-black">{title}</h3><p className="mt-1 text-xs leading-5 text-muted">{text}</p></Link>)}</div></div></> : null}</PageState>;
+  return <AdminSettingsHub />;
 }
 
 export function AdminPlatformPage({ kind }: { kind: AdminPlatformKind }) {

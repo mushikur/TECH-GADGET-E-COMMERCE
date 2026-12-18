@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ArrowLeft, CircleDot, CreditCard, FileText, MapPin, PackageCheck, Printer, RefreshCw, RotateCcw, Truck, UserRound, XCircle } from "lucide-react";
+import { ArrowLeft, Check, CircleDot, Copy, CreditCard, FileText, MapPin, PackageCheck, Printer, RefreshCw, RotateCcw, Truck, UserRound, XCircle } from "lucide-react";
 import { useRef, useState } from "react";
 import { Link, useParams } from "react-router";
 
@@ -26,6 +26,7 @@ export function AdminOrderDetailPage() {
   const [message, setMessage] = useState("");
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
+  const [copiedDetails, setCopiedDetails] = useState(false);
   const [provider, setProvider] = useState<CourierProviderCode>("steadfast");
   const shipmentKey = useRef(`admin-shipment-${orderNumber}-${crypto.randomUUID()}`);
   const query = useQuery({ queryKey: ["admin-order", orderNumber], queryFn: () => adminPlatformService.order(orderNumber), enabled: Boolean(orderNumber) });
@@ -49,8 +50,24 @@ export function AdminOrderDetailPage() {
   const order = query.data;
   const activeCouriers = couriers.data?.filter((item) => item.enabled) ?? [];
   const nextStatuses = transitions[order.status] ?? [];
+  const copyCustomerDetails = async () => {
+    const fullAddress = `${[order.address.line1, order.address.line2, order.address.area, order.address.district, order.address.division].filter(Boolean).join(", ")}${order.address.postalCode ? ` ${order.address.postalCode}` : ""}`;
+    const details = [
+      `Name: ${order.address.recipientName || order.customer.name}`,
+      ...(order.address.phone || order.customer.phone ? [`Phone: ${order.address.phone || order.customer.phone}`] : []),
+      ...(fullAddress ? [`Address: ${fullAddress}`] : []),
+    ].join("\n");
+    try {
+      await navigator.clipboard.writeText(details);
+      setCopiedDetails(true);
+      setMessage("Customer details copied.");
+      window.setTimeout(() => setCopiedDetails(false), 1800);
+    } catch {
+      setMessage("Could not copy to clipboard.");
+    }
+  };
   return <div className="min-w-0">
-    <div className="mb-6 flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between"><div><Button asChild variant="ghost" size="sm" className="-ml-3"><Link to="/admin/orders"><ArrowLeft className="size-4" />All orders</Link></Button><div className="mt-3 flex flex-wrap items-center gap-3"><h1 className="type-heading">{order.orderNumber}</h1><StatusBadge value={order.status} /></div><p className="mt-2 text-sm text-muted">Placed {new Date(order.placedAt).toLocaleString("en-BD", { dateStyle: "long", timeStyle: "short" })} · {order.items.length} product line{order.items.length === 1 ? "" : "s"}</p></div><div className="flex flex-wrap gap-2"><Button asChild variant="outline"><Link to={`/admin/orders/${order.orderNumber}/invoice?layout=thermal`}><FileText className="size-4" />Thermal</Link></Button><Button asChild><Link to={`/admin/orders/${order.orderNumber}/invoice`}><Printer className="size-4" />Invoice / PDF</Link></Button></div></div>
+    <div className="mb-6 flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between"><div><Button asChild variant="ghost" size="sm" className="-ml-3"><Link to="/admin/orders"><ArrowLeft className="size-4" />All orders</Link></Button><div className="mt-3 flex flex-wrap items-center gap-3"><h1 className="type-heading">{order.orderNumber}</h1><StatusBadge value={order.status} /></div><p className="mt-2 text-sm text-muted">Placed {new Date(order.placedAt).toLocaleString("en-BD", { dateStyle: "long", timeStyle: "short" })} · {order.items.length} product line{order.items.length === 1 ? "" : "s"}</p></div><div className="flex flex-wrap gap-2"><Button type="button" variant="outline" onClick={() => void copyCustomerDetails()}>{copiedDetails ? <Check className="size-4 text-success" /> : <Copy className="size-4" />}{copiedDetails ? "Copied" : "Copy details"}</Button><Button asChild variant="outline"><Link to={`/admin/orders/${order.orderNumber}/invoice?layout=thermal`}><FileText className="size-4" />Thermal</Link></Button><Button asChild><Link to={`/admin/orders/${order.orderNumber}/invoice`}><Printer className="size-4" />Invoice / PDF</Link></Button></div></div>
     {message ? <p className={`mb-5 rounded-card border p-3 text-sm ${message.toLowerCase().includes("cannot") || message.toLowerCase().includes("error") ? "border-error/25 bg-error/10 text-error" : "border-line bg-surface"}`} role="status">{message}</p> : null}
 
     <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_22rem]"><div className="grid min-w-0 gap-5">
